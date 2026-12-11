@@ -1,5 +1,5 @@
 import { accessToken } from './spotify-auth';
-import type { MusicSource, PlayerState, PlaylistInfo, TrackInfo } from './source';
+import type { AlbumDetails, AlbumTrack, MusicSource, PlayerState, PlaylistInfo, TrackInfo } from './source';
 
 /**
  * Spotify as a jukebox source.
@@ -155,6 +155,43 @@ export class SpotifySource implements MusicSource {
       id: it.album.id, uri: it.album.uri, name: it.album.name, art: bestImage(it.album.images ?? []),
       owner: (it.album.artists ?? []).map((a) => a.name).join(', '),
     }));
+  }
+
+  async getAlbum(id: string): Promise<AlbumDetails | null> {
+    const r = await this.api(`/albums/${encodeURIComponent(id)}`);
+    if (!r.ok) return null;
+    const a = await r.json();
+    const tracks: AlbumTrack[] = (a.tracks?.items ?? []).map((t: { name: string; duration_ms: number }) => ({ name: t.name, durationMs: t.duration_ms }));
+    return {
+      id: a.id, uri: a.uri, name: a.name,
+      artist: (a.artists ?? []).map((x: { name: string }) => x.name).join(', '),
+      year: typeof a.release_date === 'string' ? a.release_date.slice(0, 4) : undefined,
+      art: bestImage(a.images ?? []), tracks,
+    };
+  }
+
+  async findAlbum(title: string, artist: string): Promise<string | null> {
+    const q = `album:"${title}" artist:"${artist}"`;
+    const r = await this.api(`/search?type=album&limit=5&q=${encodeURIComponent(q)}`);
+    if (!r.ok) return null;
+    const items: { id: string; name: string }[] = (await r.json()).albums?.items ?? [];
+    const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const exact = items.find((i) => norm(i.name).startsWith(norm(title)));
+    return (exact ?? items[0])?.id ?? null;
+  }
+
+  async playAlbum(uri: string, trackIndex: number): Promise<void> {
+    const q = this.deviceId ? `?device_id=${encodeURIComponent(this.deviceId)}` : '';
+    const r = await this.api(`/me/player/play${q}`, {
+      method: 'PUT',
+      body: JSON.stringify({ context_uri: uri, offset: { position: trackIndex }, position_ms: 0 }),
+    });
+    if (r.status === 404) this.set({ status: 'Open Spotify on this device first, then try again' });
+  }
+
+  async pause(): Promise<void> {
+    if (this.player) return this.player.pause();
+    await this.api('/me/player/pause', { method: 'PUT' });
   }
 
   async playPlaylist(p: PlaylistInfo): Promise<void> {

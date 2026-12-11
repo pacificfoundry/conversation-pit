@@ -76,20 +76,32 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .tabs button[aria-selected="true"] { background: var(--amber); color: var(--ink); border-color: var(--amber); }
 #sp-client { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid #5e381f; background: #0d0805; color: var(--cream); }
 code { font-size: 12px; color: var(--lcd); word-break: break-all; }
-#status { color: var(--lcd); font-family: ui-monospace, Menlo, monospace; font-size: 13px; min-height: 1.4em; }
-#playlists { list-style: none; margin: 0 0 10px; padding: 0; max-height: 220px; overflow: auto; }
-#playlists button {
-  width: 100%; text-align: left; border-radius: 8px; display: flex; gap: 10px; align-items: center; margin-bottom: 4px;
+#status { color: var(--lcd); font-family: ui-monospace, Menlo, monospace; font-size: 13px; min-height: 0; margin: 0 0 8px; }
+#status:empty { display: none; }
+.eyebrow { margin: 0 0 2px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--amber); }
+.panel h2 { margin: 0; font: 700 20px/1.2 Georgia, "Times New Roman", serif; }
+#card-artist, #now-artist { margin: 2px 0 12px; opacity: .85; }
+.panel button.primary { background: var(--amber); color: var(--ink); border-color: var(--amber); font-weight: 700; }
+#tracks { margin: 0 0 10px; padding: 0; list-style: none; max-height: 34vh; overflow: auto; counter-reset: t; }
+#tracks button {
+  width: 100%; display: flex; gap: 8px; text-align: left; border-radius: 8px; margin-bottom: 3px; min-height: 34px; padding: 6px 10px;
+  background: transparent; border-color: transparent;
 }
-#playlists button[aria-current="true"] { border-color: var(--amber); }
-#playlists img { width: 32px; height: 32px; border-radius: 3px; object-fit: cover; flex: none; }
-.transport button { width: 46px; padding: 8px 0; }
+#tracks button span.n { width: 1.6em; opacity: .6; flex: none; }
+#tracks button span.d { margin-left: auto; opacity: .6; flex: none; }
+#tracks button[aria-current="true"] { background: var(--wood); border-color: var(--amber); }
+#tracks button[aria-current="true"] span.n { color: var(--amber); opacity: 1; }
+.transport #start { min-width: 96px; }
+details#source { margin-top: 6px; border-top: 1px solid #3a2414; padding-top: 8px; }
+details#source summary { cursor: pointer; color: var(--cream); opacity: .85; margin-bottom: 8px; }
 #vol { flex: 1; min-width: 80px; accent-color: var(--amber); }
 button.link { background: none; border: 0; padding: 6px 0; color: var(--amber); text-decoration: underline; min-height: 0; }
 
 @media (max-width: 560px) {
   #nav button { padding: 8px 9px; font-size: 13px; }
   .panel { left: 12px; right: 12px; width: auto; bottom: 70px; max-height: 46vh; }
+  #tracks { max-height: 18vh; }
+  .panel h2 { font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #door { transition: none; }

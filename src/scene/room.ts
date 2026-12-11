@@ -1,25 +1,33 @@
 import * as THREE from 'three';
 
+import { Turntable } from '../turntable/turntable';
+import { RecordWall } from '../wall/record-wall';
+import { arcLamp, beams, coffeeTable, cushions, fireplace, hifiFurniture, lavaLamp, plants, stoneRim, type Decor } from './decor';
+
 /**
  * The living room: floor with the sunken pit, wood-panel walls, the TV console,
- * the jukebox and the record wall. Greybox geometry; art comes in Sprint 2.
+ * the record wall over a walnut credenza with the turntable, a stone fireplace,
+ * an arc lamp and a lava lamp. The jukebox is paused (see src/jukebox).
  */
 
 export type Action =
   | { go: StationName }
   | { tv: 'dial' | 'screen' }
-  | { jukebox: true }
   | { record: number }
-  | { platter: true };
+  | { needle: true }
+  | { start: true };
 
-export type StationName = 'room' | 'pit' | 'tv' | 'jukebox' | 'wall';
+export type StationName = 'room' | 'pit' | 'tv' | 'wall' | 'turntable';
 
 export interface Room {
   scene: THREE.Scene;
   clickables: THREE.Object3D[];
   tv: { group: THREE.Group; screen: THREE.Mesh; overlay: THREE.Mesh; dial: THREE.Mesh; screenSize: [number, number] };
-  jukebox: { group: THREE.Group; screen: THREE.Mesh };
-  sleeves: THREE.Mesh[];
+  wall: RecordWall;
+  turntable: Turntable;
+  /** Where the playing record's sleeve stands, on the credenza. */
+  nowPlaying: { position: THREE.Vector3; quaternion: THREE.Quaternion };
+  decor: Decor[];
 }
 
 const lam = (o: THREE.MeshLambertMaterialParameters) => new THREE.MeshLambertMaterial(o);
@@ -44,10 +52,10 @@ export function buildRoom(): Room {
   scene.background = new THREE.Color(0x140c07);
   const clickables: THREE.Object3D[] = [];
 
-  scene.add(new THREE.AmbientLight(0xffe2b8, 1.1));
-  scene.add(new THREE.HemisphereLight(0xffd9a0, 0x3a1a0a, 0.8));
-  const key = new THREE.PointLight(0xffc070, 30, 18, 1.6); key.position.set(0, 2.8, 0.5); scene.add(key);
-  const warm = new THREE.PointLight(0xff9a50, 12, 9, 1.6); warm.position.set(4.5, 2, 0); scene.add(warm);
+  scene.add(new THREE.AmbientLight(0xffe2b8, 0.8));
+  scene.add(new THREE.HemisphereLight(0xffd9a0, 0x3a1a0a, 0.7));
+  const key = new THREE.PointLight(0xffc070, 24, 18, 1.6); key.position.set(0, 2.8, 0.5); scene.add(key);
+  const wallWash = new THREE.SpotLight(0xffe0b0, 14, 7, 0.75, 0.6, 1.2); wallWash.position.set(0, 2.95, -3.6); wallWash.target.position.set(0, 1.6, -6); scene.add(wallWash, wallWash.target);
 
   const wood = canvasTexture(256, 256, (g, w, h) => {
     const cs = ['#5e381f', '#6b4426', '#563219', '#704829'];
@@ -68,30 +76,34 @@ export function buildRoom(): Room {
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
 
   // The conversation pit.
-  const pitFloor = act(new THREE.Mesh(new THREE.CircleGeometry(3, 48), lam({ color: 0x3f2a17 })), { go: 'pit' }, clickables);
+  const pitShag = shag.clone(); pitShag.repeat.set(1.2, 1.2); // the carpet runs down into the pit
+  const pitFloor = act(new THREE.Mesh(new THREE.CircleGeometry(3, 48), lam({ map: pitShag, color: 0xd8c8b8 })), { go: 'pit' }, clickables);
   pitFloor.rotation.x = -Math.PI / 2; pitFloor.position.y = -0.7; scene.add(pitFloor);
   const pitWall = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 0.7, 48, 1, true), lam({ color: 0x6e2e10, side: THREE.BackSide }));
   pitWall.position.y = -0.35; scene.add(pitWall);
   const gap = 0.75, V = (x: number, y: number) => new THREE.Vector2(x, y);
   const seat = act(new THREE.Mesh(
     new THREE.LatheGeometry([V(2.15, -0.7), V(2.98, -0.7), V(2.98, -0.25), V(2.15, -0.25), V(2.15, -0.7)], 64, gap / 2, Math.PI * 2 - gap),
-    lam({ color: 0x76822a, side: THREE.DoubleSide })), { go: 'pit' }, clickables);
+    lam({ color: 0x6b3a1c, side: THREE.DoubleSide })), { go: 'pit' }, clickables);
   scene.add(seat);
   scene.add(new THREE.Mesh(
     new THREE.LatheGeometry([V(2.72, -0.25), V(2.98, -0.25), V(2.98, 0.14), V(2.72, 0.14), V(2.72, -0.25)], 64, gap / 2, Math.PI * 2 - gap),
-    lam({ color: 0x5f6a1f, side: THREE.DoubleSide })));
+    lam({ color: 0x5a2f16, side: THREE.DoubleSide })));
   const step = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.35, 0.5), lam({ color: 0x9c4518 })); step.position.set(0, -0.525, 2.72); scene.add(step);
-  const table = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.3, 32), lam({ color: 0x3a2414 })); table.position.set(0, -0.55, 0); scene.add(table);
+  cushions(scene, gap);
+  stoneRim(scene, 3);
+  coffeeTable(scene, -0.7);
 
   // Walls, ceiling, front door, floor lamp.
-  const wall = (w: number, x: number, z: number, ry: number) => {
+  const panelWall = (w: number, x: number, z: number, ry: number) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 3.2), lam({ map: wood })); m.position.set(x, 1.6, z); m.rotation.y = ry; scene.add(m);
   };
-  wall(16, 0, -6, 0); wall(12, -8, 0, Math.PI / 2); wall(12, 8, 0, -Math.PI / 2); wall(16, 0, 6, Math.PI);
+  panelWall(16, 0, -6, 0); panelWall(12, -8, 0, Math.PI / 2); panelWall(12, 8, 0, -Math.PI / 2); panelWall(16, 0, 6, Math.PI);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(16, 12), lam({ color: 0x24150b })); ceil.rotation.x = Math.PI / 2; ceil.position.y = 3.2; scene.add(ceil);
   const door = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.1, 0.05), lam({ color: 0xd0561c })); door.position.set(0, 1.05, 5.97); scene.add(door);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.9, 8), lam({ color: 0xc9a24a })); pole.position.set(-6.9, 0.95, -4.9); scene.add(pole);
-  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.45, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xe8a92a, side: THREE.DoubleSide })); shade.position.set(-6.9, 1.95, -4.9); scene.add(shade);
+  beams(scene);
+  arcLamp(scene);
+  plants(scene);
 
   // Television console on the left wall, facing the pit.
   const tvGroup = new THREE.Group(); tvGroup.position.set(-5.4, 0, 0); tvGroup.rotation.y = Math.PI / 2; scene.add(tvGroup);
@@ -112,40 +124,30 @@ export function buildRoom(): Room {
     const l = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.08), lam({ color: 0x2a160b })); l.position.set(x, 0.09, z); tvGroup.add(l);
   }
 
-  // Jukebox on the right wall.
-  const jb = new THREE.Group(); jb.position.set(5.4, 0, 0); jb.rotation.y = -Math.PI / 2; scene.add(jb);
-  const body = act(new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.5, 0.8), lam({ color: 0x8a2f1a })), { jukebox: true }, clickables);
-  body.position.set(0, 0.75, 0); jb.add(body);
-  const archS = new THREE.Shape(); archS.absarc(0, 0, 0.7, 0, Math.PI, false);
-  const arch = act(new THREE.Mesh(new THREE.ExtrudeGeometry(archS, { depth: 0.8, bevelEnabled: false, curveSegments: 24 }), lam({ color: 0x8a2f1a })), { jukebox: true }, clickables);
-  arch.position.set(0, 1.5, -0.4); jb.add(arch);
-  const glow = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 8, 32, Math.PI), new THREE.MeshBasicMaterial({ color: 0xffcf6a })); glow.position.set(0, 1.5, 0.41); jb.add(glow);
-  const jscreen = act(new THREE.Mesh(new THREE.PlaneGeometry(1.12, 1.02), new THREE.MeshBasicMaterial({ color: 0x120b06 })), { jukebox: true }, clickables);
-  jscreen.position.set(0, 1.02, 0.41); jb.add(jscreen);
-  for (let i = 0; i < 4; i++) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.02), new THREE.MeshBasicMaterial({ color: 0xe8a92a })); b.position.set(0, 0.2 + i * 0.09, 0.41); jb.add(b);
-  }
+  // Record wall over the credenza, with the turntable and a stand for the playing sleeve.
+  hifiFurniture(scene);
+  const wall = new RecordWall(clickables);
+  scene.add(wall.group);
+  const turntable = new Turntable();
+  turntable.group.position.set(0.95, 0.626, -5.66);
+  scene.add(turntable.group);
+  act(turntable.needleTarget, { needle: true }, clickables);
+  act(turntable.startButton, { start: true }, clickables);
+  const nowPlaying = {
+    position: new THREE.Vector3(0.44, 0.62 + 0.16, -5.84),
+    quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.1, 0.22, 0, 'YXZ')),
+  };
 
-  // Record wall (covers set by RecordWall) and the console with the turntable.
-  const sleeves: THREE.Mesh[] = [];
-  for (let i = 0; i < 18; i++) {
-    const col = i % 6, row = Math.floor(i / 6);
-    const m = act(new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), lam({ color: 0xffffff })), { go: 'wall' }, clickables);
-    // Reading order: top-left sleeve first.
-    m.position.set(-2.2 + col * 0.88, 2.65 - row * 0.7, -5.93); scene.add(m); sleeves.push(m);
-  }
-  const con = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.8, 0.7), lam({ color: 0x3a2414 })); con.position.set(-0.4, 0.4, -5.55); scene.add(con);
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.72), lam({ color: 0x6b4426 })); base.position.set(1.05, 0.84, -5.55); scene.add(base);
-  const platter = act(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.03, 40), lam({ color: 0x222222 })), { platter: true }, clickables);
-  platter.position.set(0.95, 0.895, -5.55); scene.add(platter);
+  const decor = [fireplace(scene), lavaLamp(scene, new THREE.Vector3(3.55, 0, -3.1))];
 
-  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, screenSize }, jukebox: { group: jb, screen: jscreen }, sleeves };
+  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, screenSize }, wall, turntable, nowPlaying, decor };
 }
 
-export const STATIONS: Record<StationName, { pos: THREE.Vector3; look: THREE.Vector3; hint: string }> = {
-  room: { pos: new THREE.Vector3(0, 2.1, 5.4), look: new THREE.Vector3(0, 0.2, -2), hint: 'The living room. Pit in the middle, TV on the left, jukebox on the right, records on the back wall.' },
+/** Camera stations. phoneDrop aims lower on a portrait phone so the subject clears the panel. */
+export const STATIONS: Record<StationName, { pos: THREE.Vector3; look: THREE.Vector3; hint: string; phoneDrop?: number }> = {
+  room: { pos: new THREE.Vector3(-2.9, 2.45, 5.1), look: new THREE.Vector3(1.7, 0.45, -2.6), hint: 'The living room. Records on the back wall, the fire on the right, the TV behind you.' },
   pit: { pos: new THREE.Vector3(1.9, 0.5, 1.0), look: new THREE.Vector3(-5.4, 0.85, 0), hint: 'In the pit, facing the TV. Tap the screen to change the channel.' },
   tv: { pos: new THREE.Vector3(-2.7, 0.95, 0), look: new THREE.Vector3(-5.4, 0.78, 0), hint: 'Tap the screen or the gold dial to change channel. Everyone on a channel sees the same second.' },
-  jukebox: { pos: new THREE.Vector3(2.9, 1.15, 0), look: new THREE.Vector3(5.4, 1.05, 0), hint: 'The jukebox. Pick a playlist below.' },
-  wall: { pos: new THREE.Vector3(0, 1.75, -1.9), look: new THREE.Vector3(0, 1.7, -6), hint: 'Your saved Spotify albums. Tap a sleeve to play it. The turntable and needle come next.' },
+  wall: { pos: new THREE.Vector3(0, 1.9, -3.45), look: new THREE.Vector3(0, 1.75, -6), hint: 'Tap a record to pull it off the wall.', phoneDrop: 0.25 },
+  turntable: { pos: new THREE.Vector3(0.92, 1.3, -4.88), look: new THREE.Vector3(0.92, 0.66, -5.68), hint: 'Drag the needle onto a track, then press Start.', phoneDrop: 0.42 },
 };

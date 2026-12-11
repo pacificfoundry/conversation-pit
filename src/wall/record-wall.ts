@@ -1,80 +1,104 @@
 import * as THREE from 'three';
-import type { PlaylistInfo } from '../music/source';
+import type { RecordInfo } from './catalog';
+import { CRATES, SLOTS_PER_ROW } from './crates';
+import { loadImage, sleeveBack, sleeveFront } from '../turntable/textures';
 
 /**
- * The record wall: 18 sleeves on the back wall. Filled with the account's saved
- * Spotify albums (cover art from i.scdn.co, which sends CORS headers, so WebGL
- * can draw it). Tap a sleeve to play the album. The turntable, the needle and
- * track-by-needle-position arrive in Sprint 3.
+ * The record wall: walnut ledges on the back wall, one row per crate, with
+ * 12-inch sleeves (31.5 cm) leaning on them, covers out. Real size, like the
+ * turntable, so a record pulled from its sleeve fits the platter.
  */
 
-const PALETTE = ['#d0561c', '#e8a92a', '#5f6a1f', '#8a2f1a', '#2f5d62', '#b5541f', '#6e2e10', '#c9a24a'];
+export const SLEEVE = 0.315;
+const WALL_Z = -5.93;
+const COL_STEP = 0.38;
+const ROW_Y = [2.42, 1.96, 1.5];
+const LEAN = -0.07;
 
-function cover(draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  draw(c.getContext('2d')!);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+export interface Slot {
+  index: number;
+  row: number;
+  sleeve: THREE.Mesh;
+  record?: RecordInfo;
+  home: { position: THREE.Vector3; quaternion: THREE.Quaternion };
 }
 
-/** An empty slot: dark sleeve with the ghost of a record. */
-const emptyTex = cover((g) => {
-  g.fillStyle = '#24150b'; g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = 'rgba(243,226,192,.12)'; g.lineWidth = 2;
-  for (const r of [110, 80, 30]) { g.beginPath(); g.arc(128, 128, r, 0, Math.PI * 2); g.stroke(); }
-  g.strokeStyle = 'rgba(243,226,192,.25)'; g.strokeRect(6, 6, 244, 244);
-});
+const walnut = new THREE.MeshLambertMaterial({ color: 0x4a2a14 });
+const edgeMat = new THREE.MeshLambertMaterial({ color: 0xd9ccb0 });
 
-/** A generated cover for albums with no art (demo mode). */
-function generated(name: string, artist: string, i: number): THREE.CanvasTexture {
-  return cover((g) => {
-    g.fillStyle = PALETTE[i % PALETTE.length]; g.fillRect(0, 0, 256, 256);
-    g.fillStyle = PALETTE[(i + 3) % PALETTE.length];
-    for (let k = 0; k < 5; k++) { g.beginPath(); g.arc(128, 300, 220 - k * 36, Math.PI, 0); g.lineTo(128, 300); g.fill(); g.fillStyle = k % 2 ? PALETTE[(i + 3) % PALETTE.length] : PALETTE[(i + 5) % PALETTE.length]; }
-    g.fillStyle = '#f3e2c0'; g.font = 'bold 24px Georgia, serif'; g.textAlign = 'left';
-    const words = name.split(' '); let line = '', y = 40;
-    for (const w of words) { if (g.measureText(line + w).width > 220) { g.fillText(line, 16, y); y += 28; line = ''; } line += w + ' '; }
-    g.fillText(line, 16, y);
-    g.font = '14px sans-serif'; g.fillText(artist, 16, y + 22);
-  });
+/** A small engraved brass plate for the front of a ledge, sized to its text. */
+function plaque(text: string): THREE.Mesh {
+  const c = document.createElement('canvas');
+  const g0 = c.getContext('2d')!;
+  const font = 'bold 32px Georgia, "Times New Roman", serif';
+  g0.font = font;
+  const label = text.toUpperCase();
+  c.width = Math.ceil(g0.measureText(label).width + 48); c.height = 48;
+  const g = c.getContext('2d')!;
+  const brass = g.createLinearGradient(0, 0, 0, 48);
+  brass.addColorStop(0, '#e3c477'); brass.addColorStop(0.5, '#b8913a'); brass.addColorStop(1, '#8a6a26');
+  g.fillStyle = brass; g.fillRect(0, 0, c.width, 48);
+  g.strokeStyle = 'rgba(60,40,10,.6)'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, c.width - 3, 45);
+  g.font = font; g.textBaseline = 'middle'; g.textAlign = 'center';
+  g.fillStyle = 'rgba(255,240,200,.5)'; g.fillText(label, c.width / 2, 26);
+  g.fillStyle = '#2a1a0c'; g.fillText(label, c.width / 2, 25);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const h = 0.036;
+  return new THREE.Mesh(new THREE.PlaneGeometry((h * c.width) / c.height, h), new THREE.MeshLambertMaterial({ map: t }));
 }
 
 export class RecordWall {
-  albums: PlaylistInfo[] = [];
-  private loader = new THREE.TextureLoader();
-  private playing = -1;
+  readonly group = new THREE.Group();
+  readonly slots: Slot[] = [];
 
-  constructor(private sleeves: THREE.Mesh[]) {
-    this.loader.setCrossOrigin('anonymous');
-    sleeves.forEach((m) => { m.material = new THREE.MeshLambertMaterial({ map: emptyTex }); });
-  }
+  constructor(clickables: THREE.Object3D[]) {
+    const x0 = -((SLOTS_PER_ROW - 1) * COL_STEP) / 2;
+    ROW_Y.forEach((y, row) => {
+      const ledgeY = y - SLEEVE / 2 - 0.012;
+      const ledge = new THREE.Mesh(new THREE.BoxGeometry(SLOTS_PER_ROW * COL_STEP + 0.1, 0.02, 0.1), walnut);
+      ledge.position.set(0, ledgeY, WALL_Z + 0.05); this.group.add(ledge);
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(SLOTS_PER_ROW * COL_STEP + 0.1, 0.04, 0.012), walnut);
+      lip.position.set(0, ledgeY + 0.007, WALL_Z + 0.1); this.group.add(lip);
+      const label = plaque(CRATES[row]?.label ?? '');
+      label.position.set(0, ledgeY + 0.007, WALL_Z + 0.1065);
+      this.group.add(label);
 
-  setAlbums(albums: PlaylistInfo[]): void {
-    this.albums = albums.slice(0, this.sleeves.length);
-    this.playing = -1;
-    this.sleeves.forEach((m, i) => {
-      const a = this.albums[i];
-      const mat = m.material as THREE.MeshLambertMaterial;
-      m.position.z = -5.93; m.scale.setScalar(1);
-      if (!a) { mat.map = emptyTex; mat.needsUpdate = true; m.userData.action = { go: 'wall' }; return; }
-      m.userData.action = { record: i };
-      mat.map = generated(a.name, a.owner ?? '', i); mat.needsUpdate = true;
-      if (a.art) {
-        this.loader.load(a.art, (tex) => {
-          if (this.albums[i] !== a) { tex.dispose(); return; }
-          tex.colorSpace = THREE.SRGBColorSpace;
-          mat.map = tex; mat.needsUpdate = true;
-        }, undefined, () => { /* keep the generated cover */ });
+      for (let col = 0; col < SLOTS_PER_ROW; col++) {
+        const index = row * SLOTS_PER_ROW + col;
+        const mats = [edgeMat, edgeMat, edgeMat, edgeMat, new THREE.MeshLambertMaterial({ color: 0x24150b }), new THREE.MeshLambertMaterial({ color: 0xe9dcc2 })];
+        const sleeve = new THREE.Mesh(new THREE.BoxGeometry(SLEEVE, SLEEVE, 0.004), mats);
+        sleeve.position.set(x0 + col * COL_STEP, y + 0.004, WALL_Z + 0.04);
+        sleeve.rotation.x = LEAN;
+        sleeve.userData.action = { record: index };
+        sleeve.visible = false;
+        clickables.push(sleeve);
+        this.group.add(sleeve);
+        this.slots.push({ index, row, sleeve, home: { position: sleeve.position.clone(), quaternion: sleeve.quaternion.clone() } });
       }
     });
   }
 
-  /** Pull the playing sleeve slightly off the wall. */
-  markPlaying(i: number): void {
-    if (this.playing >= 0) { const m = this.sleeves[this.playing]; m.position.z = -5.93; m.scale.setScalar(1); }
-    this.playing = i;
-    if (i >= 0) { const m = this.sleeves[i]; m.position.z = -5.8; m.scale.setScalar(1.12); }
+  /** Fill a row with records; slots beyond the list stay empty. */
+  setRow(row: number, records: RecordInfo[]): void {
+    for (let col = 0; col < SLOTS_PER_ROW; col++) {
+      const slot = this.slots[row * SLOTS_PER_ROW + col];
+      slot.record = records[col];
+      slot.sleeve.visible = !!slot.record;
+      if (slot.record) void this.paint(slot);
+    }
+  }
+
+  slotOf(r: RecordInfo): Slot | undefined { return this.slots.find((s) => s.record === r); }
+
+  /** Redraw a sleeve after its cover or track list arrives. */
+  async paint(slot: Slot): Promise<void> {
+    const r = slot.record;
+    if (!r) return;
+    const img = r.cover ? await loadImage(r.cover) : null;
+    if (slot.record !== r) return;
+    const mats = slot.sleeve.material as THREE.MeshLambertMaterial[];
+    mats[4].map?.dispose(); mats[5].map?.dispose();
+    mats[4].map = sleeveFront(r, img); mats[4].color.set(0xffffff); mats[4].needsUpdate = true;
+    mats[5].map = sleeveBack(r); mats[5].color.set(0xffffff); mats[5].needsUpdate = true;
   }
 }

@@ -3,10 +3,9 @@ import { CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { buildRoom, STATIONS, type Action, type StationName } from './scene/room';
 import { PitTV } from './tv/tv';
 import { CHANNELS } from './tv/channels';
-import { JukeboxPanel } from './jukebox/panel';
-import { RecordWall } from './wall/record-wall';
 import { MusicController } from './ui/music-controller';
 import { completeSignInIfReturning } from './music/spotify-auth';
+import { Vinyl } from './vinyl';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -35,7 +34,7 @@ async function main(): Promise<void> {
     camera.fov = w / h < 1 ? 72 : 55; // portrait phones need a wider view
     camera.updateProjectionMatrix();
   };
-  addEventListener('resize', () => { resize(); goal.pos.copy(framed(station)); });
+  addEventListener('resize', () => { resize(); const f = framed(station); goal.pos.copy(f.pos); goal.look.copy(f.look); });
   resize();
 
   // Camera stations.
@@ -45,22 +44,35 @@ async function main(): Promise<void> {
   camera.position.copy(pos); camera.lookAt(look);
   const framed = (name: StationName) => {
     const st = STATIONS[name];
-    const p = st.pos.clone();
+    const p = st.pos.clone(), l = st.look.clone();
     if (innerWidth / innerHeight < 0.8 && name !== 'room') {
-      // Portrait phones: back away from the subject so it fits the narrow view.
+      // Portrait phones: back away from the subject so it fits the narrow view,
+      // and aim low so it sits above the panel at the bottom of the screen.
       p.sub(st.look).multiplyScalar(name === 'wall' ? 1.8 : 1.4).add(st.look);
       p.x = THREE.MathUtils.clamp(p.x, -7.4, 7.4); p.z = THREE.MathUtils.clamp(p.z, -5.4, 5.6);
+      l.y -= st.phoneDrop ?? 0;
     }
-    return p;
+    return { pos: p, look: l };
   };
+  const hint = (text: string) => { $('hint').textContent = text; };
   const go = (name: StationName) => {
     station = name;
-    goal.pos.copy(framed(name)); goal.look.copy(STATIONS[name].look);
+    vinyl.station = name;
+    const f = framed(name);
+    goal.pos.copy(f.pos); goal.look.copy(f.look);
     if (reducedMotion) { pos.copy(goal.pos); look.copy(goal.look); }
-    $('hint').textContent = STATIONS[name].hint;
+    hint(STATIONS[name].hint);
     document.querySelectorAll<HTMLButtonElement>('#nav button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.go === name)));
     $('tvbar').hidden = !(name === 'tv' || name === 'pit');
-    $('juke').hidden = name !== 'jukebox';
+    if (name !== 'wall' && vinyl.inspecting) void vinyl.putBack(vinyl.inspecting);
+    vinyl.renderPanel();
+  };
+  const viewer = new THREE.Object3D();
+  const view = () => {
+    viewer.position.copy(goal.pos);
+    viewer.lookAt(goal.look); // Object3D.lookAt points +z; the camera looks down -z
+    viewer.rotateY(Math.PI);
+    return { position: viewer.position.clone(), quaternion: viewer.quaternion.clone() };
   };
   document.querySelectorAll<HTMLButtonElement>('#nav button').forEach((b) => b.addEventListener('click', () => go(b.dataset.go as StationName)));
 
@@ -75,80 +87,107 @@ async function main(): Promise<void> {
   $('tv-next').addEventListener('click', () => tv.nextChannel());
   tv.setChannel(0);
 
-  // Jukebox.
-  const panel = new JukeboxPanel(room.jukebox.screen);
+  // Music and the record ritual. The jukebox is paused; the turntable is the player.
   const music = new MusicController();
-  music.onState((s, name) => { panel.setState(s, name); tv.setDucked(s.playing); });
-  music.onPlaylists((p, cur) => panel.setPlaylists(p, cur));
-
-  // Record wall.
-  const wall = new RecordWall(room.sleeves);
-  music.onAlbums((a) => wall.setAlbums(a));
+  music.onState((s) => tv.setDucked(s.playing));
+  const { wall, turntable } = room;
+  const vinyl = new Vinyl({ scene: room.scene, camera, wall, turntable, music, nowPlaying: room.nowPlaying, go, view, hint, reduced: reducedMotion });
+  vinyl.loadCrates();
   void music.start();
 
-  // Clicks and taps in the room.
+  // Pointer: tap to act, drag on the record to move the needle.
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-  let downAt: { x: number; y: number } | null = null;
-  canvas.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; });
-  canvas.addEventListener('pointerup', (e) => {
-    if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) return;
+  const pick = (e: PointerEvent, list: THREE.Object3D[]) => {
     ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(room.clickables, false)[0];
-    if (hit) act(hit.object.userData.action as Action);
+    // The raycaster also reports hidden objects (empty slots), so skip them.
+    return ray.intersectObjects(list, false).find((h) => isShown(h.object));
+  };
+  const isShown = (o: THREE.Object3D | null): boolean => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+  let downAt: { x: number; y: number } | null = null;
+  let dragging = false;
+  canvas.addEventListener('pointerdown', (e) => {
+    downAt = { x: e.clientX, y: e.clientY };
+    dragging = station === 'turntable' && turntable.state !== 'empty' && pick(e, [turntable.needleTarget])?.object === turntable.needleTarget;
+    if (dragging) canvas.setPointerCapture(e.pointerId);
   });
-  const act = (a: Action) => {
+  canvas.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const h = pick(e, [turntable.needleTarget]);
+    if (h) turntable.needleTo(h.point);
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (dragging) {
+      dragging = false;
+      const h = pick(e, [turntable.needleTarget]);
+      if (h) turntable.needleTo(h.point);
+      void vinyl.needleDropped();
+      return;
+    }
+    if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) return;
+    const hit = pick(e, room.clickables);
+    if (hit) act(hit.object.userData.action as Action, hit.point);
+  });
+  const act = (a: Action, point: THREE.Vector3) => {
     if ('go' in a) go(a.go);
     else if ('tv' in a) { if (station === 'tv' || station === 'pit' || a.tv === 'dial') tv.nextChannel(); else go('tv'); }
-    else if ('jukebox' in a) go('jukebox');
-    else if ('record' in a) {
-      const album = wall.albums[a.record];
-      go('wall');
-      if (album) {
-        wall.markPlaying(a.record);
-        $('hint').textContent = `On the turntable: ${album.name}${album.owner ? `, ${album.owner}` : ''}.`;
-        void music.playAlbum(album);
-      }
-    } else if ('platter' in a) go('wall');
+    else if ('record' in a) void vinyl.pick(a.record);
+    else if ('needle' in a) {
+      if (station !== 'turntable') go('turntable');
+      else { turntable.needleTo(point); void vinyl.needleDropped(); }
+    } else if ('start' in a) {
+      if (station !== 'turntable') go('turntable');
+      void vinyl.toggle();
+    }
   };
   addEventListener('keydown', (e) => {
     if ((e.target as HTMLElement).closest('input')) return;
-    const keys: Record<string, StationName> = { '1': 'room', '2': 'pit', '3': 'tv', '4': 'jukebox', '5': 'wall' };
+    const keys: Record<string, StationName> = { '1': 'room', '2': 'pit', '3': 'tv', '4': 'wall', '5': 'turntable' };
     if (keys[e.key]) go(keys[e.key]);
     if (e.key === 'c' || e.key === 'C') tv.nextChannel();
+    if (e.key === 'Escape' && vinyl.inspecting) void vinyl.putBack(vinyl.inspecting);
   });
 
   // Front door.
   if (returning === 'signed-in') $('door-note').textContent = 'Spotify is connected. Knock to come back in.';
-  if (returning === 'error') $('door-note').textContent = 'Spotify sign-in did not finish. Knock to come in; you can try again at the jukebox.';
+  if (returning === 'error') $('door-note').textContent = 'Spotify sign-in did not finish. Knock to come in; you can try again at the turntable.';
   $('knock').addEventListener('click', () => {
     tv.unlock();
     void music.unlock();
     $('door').classList.add('open');
     $('hud').hidden = false;
-    go(returning === 'signed-in' ? 'jukebox' : 'room');
+    go(returning === 'none' ? 'room' : 'turntable');
     setTimeout(() => { $('door').hidden = true; }, reducedMotion ? 0 : 650);
   }, { once: true });
 
   // Frame loop.
   const tmp = new THREE.Vector3();
+  let last = performance.now();
   renderer.setAnimationLoop((t) => {
+    const dt = Math.min(0.1, (t - last) / 1000); last = t;
     pos.lerp(goal.pos, 0.06); look.lerp(goal.look, 0.06);
     camera.position.copy(pos); camera.lookAt(tmp.copy(look));
     tv.tick();
-    panel.tick(t);
+    vinyl.tick();
+    turntable.tick(dt, reducedMotion);
+    room.decor.forEach((d) => d.tick(t / 1000, dt));
     renderer.render(room.scene, camera);
     if (tv.css3d) cssRenderer.render(cssScene, camera);
   });
 
   // Hooks for the headless smoke test.
-  const screenOf = (o: THREE.Object3D) => {
-    const v = o.getWorldPosition(new THREE.Vector3()).project(camera);
+  const screenOf = (o: THREE.Object3D | THREE.Vector3) => {
+    const v = (o instanceof THREE.Vector3 ? o.clone() : o.getWorldPosition(new THREE.Vector3())).project(camera);
     return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
   };
   (window as unknown as { pit: object }).pit = {
-    go, tv, music, wall, get station() { return station; },
-    sleeveOnScreen: (i: number) => screenOf(room.sleeves[i]),
+    go, tv, music, wall, turntable, vinyl, screenOf, get station() { return station; },
+    sleeveOnScreen: (i: number) => screenOf(wall.slots[i].sleeve),
+    /** A point on the record over track i's grooves, on screen. */
+    grooveOnScreen: (frac: number) => screenOf(turntable.group.localToWorld(new THREE.Vector3(frac, 0.072, 0.0))),
+    startOnScreen: () => screenOf(turntable.startButton),
+    /** Point the camera anywhere (for screenshots). */
+    lookFrom: (p: [number, number, number], l: [number, number, number]) => { goal.pos.set(...p); goal.look.set(...l); },
   };
 }
 

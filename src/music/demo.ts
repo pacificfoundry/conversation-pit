@@ -1,4 +1,4 @@
-import type { MusicSource, PlayerState, PlaylistInfo } from './source';
+import type { AlbumDetails, MusicSource, PlayerState, PlaylistInfo } from './source';
 
 /**
  * Demo mode: a small generated lounge loop, so the jukebox works with no
@@ -44,6 +44,17 @@ export class DemoSource implements MusicSource {
   async listPlaylists(): Promise<PlaylistInfo[]> {
     return [{ id: 'demo', uri: 'demo:lounge', name: 'Pit Lounge (demo)', owner: 'Conversation Pit' }];
   }
+
+  async getAlbum(): Promise<AlbumDetails | null> { return null; }
+  async findAlbum(): Promise<string | null> { return null; }
+
+  /** Demo mode has three songs; the needle's track picks one of them. */
+  async playAlbum(_uri: string, trackIndex: number): Promise<void> {
+    this.song = trackIndex;
+    await this.play();
+  }
+
+  async pause(): Promise<void> { if (this.state.playing) await this.togglePlay(); }
 
   async listAlbums(): Promise<PlaylistInfo[]> {
     return SONGS.map((s, i) => ({ id: `demo-${i}`, uri: `demo:${i}`, name: s.title, owner: 'The Pit Lounge Band' }));

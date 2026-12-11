@@ -33,6 +33,22 @@ export interface PlaylistInfo {
   owner?: string;
 }
 
+export interface AlbumTrack {
+  name: string;
+  durationMs: number;
+}
+
+export interface AlbumDetails {
+  id: string;
+  uri: string;
+  name: string;
+  artist: string;
+  year?: string;
+  /** Cover art URL, largest available. */
+  art?: string;
+  tracks: AlbumTrack[];
+}
+
 export interface MusicSource {
   readonly name: string;
   getState(): PlayerState;
@@ -44,6 +60,13 @@ export interface MusicSource {
   listAlbums(limit: number): Promise<PlaylistInfo[]>;
   /** Plays a playlist or an album (anything with a context URI). */
   playPlaylist(p: PlaylistInfo): Promise<void>;
+  /** Album with its track list, or null when the source cannot look it up. */
+  getAlbum(id: string): Promise<AlbumDetails | null>;
+  /** Find an album's id by title and artist, or null. */
+  findAlbum(title: string, artist: string): Promise<string | null>;
+  /** Play an album from a track (0-based): what the needle drop does. */
+  playAlbum(uri: string, trackIndex: number): Promise<void>;
+  pause(): Promise<void>;
   togglePlay(): Promise<void>;
   next(): Promise<void>;
   previous(): Promise<void>;

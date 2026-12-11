@@ -1,7 +1,8 @@
 /**
- * Headless smoke test: door, room, TV sync, channel change, demo jukebox,
- * Spotify setup screens, record wall, phone layout, and the TV's CSS3D path
- * for video hosts without CORS headers (the Internet Archive's case).
+ * Headless smoke test: door, room, TV sync and channel change; the record
+ * wall (pull a sleeve, flip it, put it on, start, drag the needle, track list,
+ * stop, swap records); Spotify setup screens; phone layout; and the TV's CSS3D
+ * path for video hosts without CORS headers (the Internet Archive's case).
  *
  *   npm run build && scripts/make-fixtures.sh .smoke/site/fixtures && npm run smoke
  *
@@ -58,6 +59,15 @@ const tv = (page) => page.evaluate(() => {
 });
 const shot = (page, n) => page.screenshot({ path: `${OUT}/${n}.png` });
 
+const deck = (page) => page.evaluate(() => {
+  const t = window.pit.turntable, m = window.pit.music.source?.getState();
+  return { record: t.record?.title, state: t.state, track: t.track, spin: t.platter.rotation.y, playing: !!m?.playing, song: m?.track?.title, station: window.pit.station };
+});
+const tapSleeve = async (page, i) => {
+  const pt = await page.evaluate((n) => window.pit.sleeveOnScreen(n), i);
+  await page.mouse.click(pt.x, pt.y); await page.waitForTimeout(400);
+};
+
 await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/', { width: 1280, height: 800 }, async (page) => {
   await shot(page, 'd0_door');
   await page.click('#knock');
@@ -70,24 +80,71 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/', { width: 1280, 
   const before = await page.textContent('#tv-ch');
   await page.mouse.click(640, 420); await page.waitForTimeout(1500);
   check('tapping the screen changes channel', (await page.textContent('#tv-ch')) !== before, before);
-  await page.click('[data-go="jukebox"]'); await page.waitForTimeout(500);
-  await page.click('#playlists button'); await page.waitForTimeout(1500);
-  const m = await page.evaluate(() => window.pit.music.source.getState());
-  check('demo music plays', m.playing && !!m.track, m);
+
+  // The record wall: two curated rows from crates.ts; "Your Records" fills after Spotify sign-in.
+  await page.click('[data-go="wall"]'); await page.waitForTimeout(800);
+  await shot(page, 'd3_wall');
+  const rows = await page.evaluate(() => window.pit.wall.slots.map((s) => (s.sleeve.visible ? s.record?.title ?? '?' : null)));
+  check('wall shows the 16 crate records', rows.slice(0, 16).every(Boolean) && rows.slice(16).every((r) => r === null), rows);
+  check('row 1 starts with Ready to Die', rows[0] === 'Ready to Die', rows[0]);
+
+  // Pull a record off the wall, flip it, flip it back.
+  await tapSleeve(page, 0);
+  await page.waitForTimeout(800);
+  check('tapping a sleeve takes it off the wall', await page.isVisible('#card') && (await page.textContent('#card-title')) === 'Ready to Die', await page.textContent('#card-title'));
+  await shot(page, 'd4_in_hand');
+  await page.mouse.click(400, 400); await page.waitForTimeout(700);
+  await shot(page, 'd5_back_cover');
+  await page.mouse.click(400, 400); await page.waitForTimeout(700);
+
+  // Put it on the turntable.
+  await page.click('#put-on'); await page.waitForTimeout(1800);
+  let d = await deck(page);
+  check('record goes on the turntable', d.record === 'Ready to Die' && d.state === 'loaded' && d.station === 'turntable', d);
+  check('sleeve stands on the credenza', await page.evaluate(() => window.pit.wall.slots[0].sleeve.parent?.type === 'Scene'), null);
+  check('deck lists the tracks', (await page.locator('#tracks li').count()) === 8, await page.locator('#tracks li').count());
+  await shot(page, 'd6_turntable');
+
+  // Start (demo music), then move the needle by dragging across the record.
+  await page.click('#start'); await page.waitForTimeout(1200);
+  d = await deck(page);
+  const spin0 = d.spin;
+  check('start plays the record', d.state === 'playing' && d.playing, d);
   check('tv ducks under music', (await page.evaluate(() => window.pit.tv.video.volume)) === 0.15, null);
-  await shot(page, 'd3_jukebox');
+  await page.waitForTimeout(800);
+  check('platter spins', (await deck(page)).spin < spin0 - 0.5, { spin0, now: (await deck(page)).spin });
+  const from = await page.evaluate(() => window.pit.grooveOnScreen(0.14));
+  const to = await page.evaluate(() => window.pit.grooveOnScreen(0.09));
+  await page.mouse.move(from.x, from.y); await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 4 }); await page.mouse.up();
+  await page.waitForTimeout(1000);
+  d = await deck(page);
+  check('dragging the needle inward cues a later track', d.track >= 3 && d.playing, d);
+  await shot(page, 'd7_playing');
+  await page.click('#tracks li:nth-child(2) button'); await page.waitForTimeout(800);
+  d = await deck(page);
+  check('track list cues track 2', d.track === 1 && d.song === 'Avocado Afternoon', d);
+  const sb = await page.evaluate(() => window.pit.startOnScreen());
+  await page.mouse.click(sb.x, sb.y); await page.waitForTimeout(800);
+  d = await deck(page);
+  check('the start button on the turntable stops it', d.state === 'loaded' && !d.playing, d);
+
+  // Sound settings live on the turntable panel.
+  await page.click('details#source summary'); await page.waitForTimeout(200);
   await page.click('#src-spotify'); await page.waitForTimeout(300);
   check('spotify setup asks for client id', await page.isVisible('#sp-setup'), null);
   await page.fill('#sp-client', '0123456789abcdef0123456789abcdef'); await page.click('#sp-save');
   check('then offers sign-in', await page.isVisible('#sp-signin'), null);
   await page.click('#src-demo'); await page.waitForTimeout(800);
+
+  // Swap records: the first sleeve goes home.
   await page.click('[data-go="wall"]'); await page.waitForTimeout(800);
-  const pt = await page.evaluate(() => window.pit.sleeveOnScreen(1)).catch(() => ({ x: 0, y: 0 }));
-  await page.mouse.click(pt.x, pt.y); await page.waitForTimeout(1500);
-  const w = await page.evaluate(() => window.pit.music.source.getState().track?.title);
-  check('tapping a sleeve plays that album', w === 'Avocado Afternoon', w);
-  check('wall shows the demo albums', (await page.evaluate(() => window.pit.wall.albums.length)) === 3, null);
-  await shot(page, 'd4_wall');
+  await tapSleeve(page, 9); await page.waitForTimeout(800);
+  await page.click('#put-on'); await page.waitForTimeout(1800);
+  d = await deck(page);
+  const home = await page.evaluate(() => window.pit.wall.slots[0].sleeve.parent === window.pit.wall.group);
+  check('swapping records puts the first sleeve back', d.record === 'Superfly' && home, { d, home });
 });
 
 await run('no-cors video host', 'http://127.0.0.1:4173/?tapes=http://127.0.0.1:4174/', { width: 1280, height: 800 }, async (page) => {
@@ -99,7 +156,16 @@ await run('no-cors video host', 'http://127.0.0.1:4173/?tapes=http://127.0.0.1:4
 
 await run('phone', 'http://127.0.0.1:4173/?tapes=./fixtures/', { width: 390, height: 844 }, async (page) => {
   await page.tap('#knock'); await page.waitForTimeout(1500);
-  for (const st of ['room', 'tv', 'jukebox', 'wall']) { await page.tap(`[data-go="${st}"]`); await page.waitForTimeout(600); await shot(page, `p_${st}`); }
+  for (const st of ['room', 'pit', 'tv', 'wall']) { await page.tap(`[data-go="${st}"]`); await page.waitForTimeout(600); await shot(page, `p_${st}`); }
+  const pt = await page.evaluate(() => window.pit.sleeveOnScreen(3));
+  await page.touchscreen.tap(pt.x, pt.y); await page.waitForTimeout(1200);
+  check('phone: record in hand', await page.isVisible('#card'), null);
+  await shot(page, 'p_in_hand');
+  await page.tap('#put-on'); await page.waitForTimeout(1800);
+  await page.tap('#start'); await page.waitForTimeout(1000);
+  const d = await deck(page);
+  check('phone: record plays', d.state === 'playing' && d.record === 'Enter the Wu-Tang (36 Chambers)', d);
+  await shot(page, 'p_turntable');
 });
 
 await browser.close();

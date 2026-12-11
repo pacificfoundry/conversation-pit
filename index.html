@@ -19,7 +19,7 @@
     <div class="door-card">
       <p class="addr">No. 1970</p>
       <h1 id="door-title">The Conversation Pit</h1>
-      <p id="door-note">Shag carpet, a sunken sofa, the TV on and the jukebox warm.</p>
+      <p id="door-note">Shag carpet, a sunken sofa, the fire lit and a wall of records.</p>
       <button id="knock" type="button">Knock</button>
       <p class="fine">Sound starts when you knock.</p>
     </div>
@@ -39,45 +39,58 @@
       </div>
     </section>
 
-    <section id="juke" class="panel" hidden aria-label="Jukebox">
-      <div class="tabs" role="tablist">
-        <button id="src-spotify" type="button" role="tab">Spotify</button>
-        <button id="src-demo" type="button" role="tab">Demo music</button>
-      </div>
-
-      <div id="sp-setup" hidden>
-        <p>Paste the <b>Client ID</b> of your Spotify developer app. Never the client secret: sign-in here uses PKCE and does not need it.</p>
-        <p class="fine">In the Spotify dashboard, add this Redirect URI: <code id="sp-redirect"></code></p>
+    <section id="deck" class="panel" hidden aria-label="Record player">
+      <div id="card" hidden>
+        <p class="eyebrow" id="card-year"></p>
+        <h2 id="card-title"></h2>
+        <p id="card-artist"></p>
         <div class="row">
-          <input id="sp-client" type="text" inputmode="latin" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="Spotify Client ID" />
-          <button id="sp-save" type="button">Save</button>
+          <button id="put-on" class="primary" type="button">Put it on the turntable</button>
+          <button id="put-back" type="button">Back on the wall</button>
         </div>
       </div>
 
-      <div id="sp-signin" hidden>
-        <p>Spotify Premium is required. Guests must be on the app's user list (up to five).</p>
-        <button id="sp-login" type="button">Sign in with Spotify</button>
-      </div>
-
-      <div id="player" hidden>
-        <p id="status" aria-live="polite"></p>
-        <ul id="playlists"></ul>
+      <div id="now" hidden>
+        <p class="eyebrow">On the turntable</p>
+        <h2 id="now-title"></h2>
+        <p id="now-artist"></p>
+        <ol id="tracks"></ol>
         <div class="row transport">
-          <button id="prev" type="button" aria-label="Previous track">⏮</button>
-          <button id="play" type="button" aria-label="Play or pause">⏯</button>
-          <button id="next" type="button" aria-label="Next track">⏭</button>
+          <button id="start" class="primary" type="button">Start</button>
           <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7" aria-label="Volume" />
         </div>
-        <button id="sp-logout" class="link" type="button" hidden>Sign out of Spotify</button>
       </div>
+      <p id="empty-deck" class="fine">No record on the turntable yet. Pick one from the wall.</p>
+      <p id="status" aria-live="polite"></p>
+
+      <details id="source">
+        <summary>Sound: <span id="source-name"></span></summary>
+        <div class="tabs" role="tablist">
+          <button id="src-spotify" type="button" role="tab">Spotify</button>
+          <button id="src-demo" type="button" role="tab">Demo music</button>
+        </div>
+        <div id="sp-setup" hidden>
+          <p>Paste the <b>Client ID</b> of your Spotify developer app. Never the client secret: sign-in here uses PKCE and does not need it.</p>
+          <p class="fine">In the Spotify dashboard, this Redirect URI must be listed: <code id="sp-redirect"></code></p>
+          <div class="row">
+            <input id="sp-client" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="Spotify Client ID" />
+            <button id="sp-save" type="button">Save</button>
+          </div>
+        </div>
+        <div id="sp-signin" hidden>
+          <p>Spotify Premium is required.</p>
+          <button id="sp-login" class="primary" type="button">Sign in with Spotify</button>
+        </div>
+        <button id="sp-logout" class="link" type="button" hidden>Sign out of Spotify</button>
+      </details>
     </section>
 
     <nav id="nav" aria-label="Move around the room">
       <button type="button" data-go="room">Room</button>
       <button type="button" data-go="pit">Pit</button>
       <button type="button" data-go="tv">TV</button>
-      <button type="button" data-go="jukebox">Jukebox</button>
       <button type="button" data-go="wall">Records</button>
+      <button type="button" data-go="turntable">Turntable</button>
     </nav>
   </div>
 
