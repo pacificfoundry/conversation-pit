@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#140c07" />
+  <meta name="robots" content="noindex" />
+  <title>The Conversation Pit</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%23b5541f%22/%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%229%22 fill=%22%235f6a1f%22/%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%224%22 fill=%22%233f2a17%22/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./src/ui/style.css" />
+</head>
+<body>
+  <div id="stage">
+    <div id="css-layer"></div>
+    <canvas id="gl"></canvas>
+  </div>
+
+  <div id="door" role="dialog" aria-labelledby="door-title">
+    <div class="door-card">
+      <p class="addr">No. 1970</p>
+      <h1 id="door-title">The Conversation Pit</h1>
+      <p id="door-note">Shag carpet, a sunken sofa, the TV on and the jukebox warm.</p>
+      <button id="knock" type="button">Knock</button>
+      <p class="fine">Sound starts when you knock.</p>
+    </div>
+  </div>
+
+  <div id="hud" hidden>
+    <p id="hint" aria-live="polite"></p>
+
+    <section id="tvbar" class="panel" hidden aria-label="Pit TV">
+      <div class="tv-now">
+        <strong id="tv-ch">CH --</strong>
+        <span id="tv-label">Tuning…</span>
+      </div>
+      <div class="row">
+        <button id="tv-next" type="button">Channel up</button>
+        <a id="tv-link" href="#" target="_blank" rel="noopener">On the Archive</a>
+      </div>
+    </section>
+
+    <section id="juke" class="panel" hidden aria-label="Jukebox">
+      <div class="tabs" role="tablist">
+        <button id="src-spotify" type="button" role="tab">Spotify</button>
+        <button id="src-demo" type="button" role="tab">Demo music</button>
+      </div>
+
+      <div id="sp-setup" hidden>
+        <p>Paste the <b>Client ID</b> of your Spotify developer app. Never the client secret: sign-in here uses PKCE and does not need it.</p>
+        <p class="fine">In the Spotify dashboard, add this Redirect URI: <code id="sp-redirect"></code></p>
+        <div class="row">
+          <input id="sp-client" type="text" inputmode="latin" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="Spotify Client ID" />
+          <button id="sp-save" type="button">Save</button>
+        </div>
+      </div>
+
+      <div id="sp-signin" hidden>
+        <p>Spotify Premium is required. Guests must be on the app's user list (up to five).</p>
+        <button id="sp-login" type="button">Sign in with Spotify</button>
+      </div>
+
+      <div id="player" hidden>
+        <p id="status" aria-live="polite"></p>
+        <ul id="playlists"></ul>
+        <div class="row transport">
+          <button id="prev" type="button" aria-label="Previous track">⏮</button>
+          <button id="play" type="button" aria-label="Play or pause">⏯</button>
+          <button id="next" type="button" aria-label="Next track">⏭</button>
+          <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7" aria-label="Volume" />
+        </div>
+        <button id="sp-logout" class="link" type="button" hidden>Sign out of Spotify</button>
+      </div>
+    </section>
+
+    <nav id="nav" aria-label="Move around the room">
+      <button type="button" data-go="room">Room</button>
+      <button type="button" data-go="pit">Pit</button>
+      <button type="button" data-go="tv">TV</button>
+      <button type="button" data-go="jukebox">Jukebox</button>
+      <button type="button" data-go="wall">Records</button>
+    </nav>
+  </div>
+
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
