@@ -1,4 +1,4 @@
-import type { MusicSource, PlayerState, PlaylistInfo } from './source';
+import type { AlbumTrack, MusicSource, PlayerState, PlaylistInfo } from './source';
 
 /**
  * Demo mode: a small generated lounge loop, so the jukebox works with no
@@ -53,6 +53,26 @@ export class DemoSource implements MusicSource {
     const m = /^demo-(\d+)$/.exec(p?.id ?? '');
     this.song = m ? Number(m[1]) : 0;
     await this.play();
+  }
+
+  async findAlbum(): Promise<PlaylistInfo | undefined> { return undefined; }
+
+  async albumTracks(p: PlaylistInfo): Promise<AlbumTrack[]> {
+    const m = /^demo-(\d+)$/.exec(p.id);
+    if (!m) return [];
+    // Same order playAlbumAt uses: the album's own song first, then the others.
+    return SONGS.map((_, k) => ({ title: SONGS[(Number(m[1]) + k) % SONGS.length].title, durationMs: SONG_SECONDS * 1000 }));
+  }
+
+  /** Any record plays the lounge band in demo mode; the song follows the needle. */
+  async playAlbumAt(p: PlaylistInfo, index: number): Promise<void> {
+    const m = /^demo-(\d+)$/.exec(p.id);
+    this.song = ((m ? Number(m[1]) : 0) + index) % SONGS.length;
+    await this.play();
+  }
+
+  async pause(): Promise<void> {
+    if (this.state.playing) await this.togglePlay();
   }
 
   private stopNodes(): void {

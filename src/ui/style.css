@@ -77,19 +77,30 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 #sp-client { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid #5e381f; background: #0d0805; color: var(--cream); }
 code { font-size: 12px; color: var(--lcd); word-break: break-all; }
 #status { color: var(--lcd); font-family: ui-monospace, Menlo, monospace; font-size: 13px; min-height: 1.4em; }
-#playlists { list-style: none; margin: 0 0 10px; padding: 0; max-height: 220px; overflow: auto; }
-#playlists button {
-  width: 100%; text-align: left; border-radius: 8px; display: flex; gap: 10px; align-items: center; margin-bottom: 4px;
+#deck-now { font-weight: 600; }
+#tracks { list-style: none; margin: 0 0 10px; padding: 0; max-height: 210px; overflow: auto; }
+#tracks button {
+  width: 100%; text-align: left; border-radius: 8px; display: flex; gap: 10px; align-items: center; margin-bottom: 3px;
+  min-height: 34px; padding: 5px 10px;
 }
-#playlists button[aria-current="true"] { border-color: var(--amber); }
-#playlists img { width: 32px; height: 32px; border-radius: 3px; object-fit: cover; flex: none; }
-.transport button { width: 46px; padding: 8px 0; }
+#tracks .n { width: 1.6em; opacity: .6; font-variant-numeric: tabular-nums; }
+#tracks .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tracks .d { opacity: .6; font-variant-numeric: tabular-nums; }
+#tracks button[aria-current="true"] { border-color: var(--amber); color: var(--amber); }
+.transport { margin-bottom: 8px; }
+.panel button.primary { background: var(--rust); border-color: var(--rust); font-weight: 700; }
+.panel button:disabled { opacity: .45; cursor: default; }
+#sleeve { bottom: 76px; left: 50%; right: auto; transform: translateX(-50%); text-align: center; }
+#sleeve .row { justify-content: center; }
+#sleeve h2 { margin: 0 0 4px; font: 700 20px/1.2 Georgia, "Times New Roman", serif; }
+.eyebrow { margin: 0 0 4px !important; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--amber); }
 #vol { flex: 1; min-width: 80px; accent-color: var(--amber); }
 button.link { background: none; border: 0; padding: 6px 0; color: var(--amber); text-decoration: underline; min-height: 0; }
 
 @media (max-width: 560px) {
   #nav button { padding: 8px 9px; font-size: 13px; }
   .panel { left: 12px; right: 12px; width: auto; bottom: 70px; max-height: 46vh; }
+  #sleeve { transform: none; left: 12px; right: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #door { transition: none; }

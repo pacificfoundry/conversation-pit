@@ -1,6 +1,7 @@
 /**
- * Headless smoke test: door, room, TV sync, channel change, demo jukebox,
- * Spotify setup screens, record wall, phone layout, and the TV's CSS3D path
+ * Headless smoke test: door, room, TV sync, channel change, record wall,
+ * turntable (needle, start, song change) in demo mode, Spotify setup screens,
+ * phone layout, and the TV's CSS3D path
  * for video hosts without CORS headers (the Internet Archive's case).
  *
  *   npm run build && scripts/make-fixtures.sh .smoke/site/fixtures && npm run smoke
@@ -70,24 +71,34 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/', { width: 1280, 
   const before = await page.textContent('#tv-ch');
   await page.mouse.click(640, 420); await page.waitForTimeout(1500);
   check('tapping the screen changes channel', (await page.textContent('#tv-ch')) !== before, before);
-  await page.click('[data-go="jukebox"]'); await page.waitForTimeout(500);
-  await page.click('#playlists button'); await page.waitForTimeout(1500);
+  // Record wall: the curated rows hang straight away; demo mode fills the library row.
+  await page.click('[data-go="wall"]'); await page.waitForTimeout(800);
+  await shot(page, 'd3_wall');
+  const recs = await page.evaluate(() => window.pit.wall.records.map((r) => r?.title ?? null));
+  check('wall hangs the 90s hip hop row', recs[0] === 'Ready to Die' && recs[1] === 'Illmatic', recs.slice(0, 8));
+  check('library row shows the demo albums', recs[17] === 'Avocado Afternoon', recs.slice(16, 24));
+  // Take a library record down, put it on the turntable, drop the needle, press start.
+  const pt = await page.evaluate(() => window.pit.sleeveOnScreen(17));
+  await page.mouse.click(pt.x, pt.y); await page.waitForTimeout(600);
+  check('tapping a sleeve takes it off the wall', await page.isVisible('#sleeve') && (await page.textContent('#sl-title')) === 'Avocado Afternoon', null);
+  await page.click('#sl-play'); await page.waitForTimeout(1200);
+  check('the record goes on the turntable', await page.evaluate(() => window.pit.station === 'deck' && window.pit.turntable.hasRecord), null);
+  await page.click('#deck-arm');
+  await page.click('#deck-start'); await page.waitForTimeout(1500);
   const m = await page.evaluate(() => window.pit.music.source.getState());
-  check('demo music plays', m.playing && !!m.track, m);
+  check('needle down and start plays the record', m.playing && m.track?.title === 'Avocado Afternoon', m);
   check('tv ducks under music', (await page.evaluate(() => window.pit.tv.video.volume)) === 0.15, null);
-  await shot(page, 'd3_jukebox');
+  await page.click('#tracks li:nth-child(2) button'); await page.waitForTimeout(1200);
+  const m2 = await page.evaluate(() => window.pit.music.source.getState().track?.title);
+  check('moving the needle changes the song', m2 === 'Wood Panel Waltz', m2);
+  await shot(page, 'd4_turntable');
+  await page.click('#deck-arm'); await page.waitForTimeout(500);
+  check('lifting the needle pauses', !(await page.evaluate(() => window.pit.music.source.getState().playing)), null);
   await page.click('#src-spotify'); await page.waitForTimeout(300);
   check('spotify setup asks for client id', await page.isVisible('#sp-setup'), null);
   await page.fill('#sp-client', '0123456789abcdef0123456789abcdef'); await page.click('#sp-save');
   check('then offers sign-in', await page.isVisible('#sp-signin'), null);
   await page.click('#src-demo'); await page.waitForTimeout(800);
-  await page.click('[data-go="wall"]'); await page.waitForTimeout(800);
-  const pt = await page.evaluate(() => window.pit.sleeveOnScreen(1)).catch(() => ({ x: 0, y: 0 }));
-  await page.mouse.click(pt.x, pt.y); await page.waitForTimeout(1500);
-  const w = await page.evaluate(() => window.pit.music.source.getState().track?.title);
-  check('tapping a sleeve plays that album', w === 'Avocado Afternoon', w);
-  check('wall shows the demo albums', (await page.evaluate(() => window.pit.wall.albums.length)) === 3, null);
-  await shot(page, 'd4_wall');
 });
 
 await run('no-cors video host', 'http://127.0.0.1:4173/?tapes=http://127.0.0.1:4174/', { width: 1280, height: 800 }, async (page) => {
@@ -99,7 +110,7 @@ await run('no-cors video host', 'http://127.0.0.1:4173/?tapes=http://127.0.0.1:4
 
 await run('phone', 'http://127.0.0.1:4173/?tapes=./fixtures/', { width: 390, height: 844 }, async (page) => {
   await page.tap('#knock'); await page.waitForTimeout(1500);
-  for (const st of ['room', 'tv', 'jukebox', 'wall']) { await page.tap(`[data-go="${st}"]`); await page.waitForTimeout(600); await shot(page, `p_${st}`); }
+  for (const st of ['room', 'tv', 'wall', 'deck']) { await page.tap(`[data-go="${st}"]`); await page.waitForTimeout(600); await shot(page, `p_${st}`); }
 });
 
 await browser.close();

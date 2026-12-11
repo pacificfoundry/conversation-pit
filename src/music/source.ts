@@ -33,6 +33,12 @@ export interface PlaylistInfo {
   owner?: string;
 }
 
+/** One song on a record, in side order. */
+export interface AlbumTrack {
+  title: string;
+  durationMs: number;
+}
+
 export interface MusicSource {
   readonly name: string;
   getState(): PlayerState;
@@ -44,6 +50,13 @@ export interface MusicSource {
   listAlbums(limit: number): Promise<PlaylistInfo[]>;
   /** Plays a playlist or an album (anything with a context URI). */
   playPlaylist(p: PlaylistInfo): Promise<void>;
+  /** Finds one album by artist and title, or undefined when this source cannot. */
+  findAlbum(artist: string, title: string): Promise<PlaylistInfo | undefined>;
+  /** The album's songs in order; empty when unknown. */
+  albumTracks(p: PlaylistInfo): Promise<AlbumTrack[]>;
+  /** Plays an album from the given song (0 is the first song on side A). */
+  playAlbumAt(p: PlaylistInfo, index: number): Promise<void>;
+  pause(): Promise<void>;
   togglePlay(): Promise<void>;
   next(): Promise<void>;
   previous(): Promise<void>;

@@ -1,14 +1,21 @@
 # The Conversation Pit
 
-A 1970s living room in the browser. Knock on the front door, sink into the pit, flip through the Pit TV, play the jukebox, and pull a record off the wall. It is a personal, non-commercial project. Music comes from the owner's Spotify account.
+A 1970s living room in the browser. Knock on the front door, sink into the pit, flip through the Pit TV, take a record off the wall and put it on the turntable. It is a personal, non-commercial project. Music comes from the owner's Spotify account.
 
-**v0.1 (walking skeleton) includes:**
+**What is in the room:**
 
-- **Front door and room.** The door has a Knock button, and the camera moves between five stations: Room, Pit, TV, Jukebox and Records.
+- **Front door and room.** The door has a Knock button, and the camera moves between five stations: Room, Pit, TV, Records and Turntable.
+- **The room.** A round conversation pit with built-in cushions and throw pillows, shag carpet, wood panelling, an arc lamp over the pit, two lava lamps, a sunburst mirror, a night window with curtains, and plants.
 - **Pit TV.** Clock-synced channels of public-domain Prelinger films from the Internet Archive, with real 1950s commercials in the breaks. Every guest on a channel sees the same second. Tap the screen or the dial to change channels.
-- **Jukebox.** A Winamp-era face in the spirit of [Soranix](https://github.com/mixooo/Soranix), drawn on the jukebox glass. It plays Spotify playlists, or generated demo music when Spotify is not connected.
-- **Record wall.** Your saved Spotify albums as sleeves. Tap one to play it. The turntable and needle come in Sprint 3.
+- **Record wall.** Rows of real album covers on ledges. The rows are listed in `src/wall/crate.ts` (90s hip hop, 70s soul, then your saved Spotify albums).
+- **Turntable.** Tap a sleeve to take it down and look at it, put it on the turntable, tap the record where you want the needle, and press the red button. Spotify plays that song of that album. Each song is a band on the record as wide as it is long, so the needle position picks the song, and the needle creeps inward as it plays.
 - **Phone and desktop.** Touch works, and the layout handles portrait screens.
+
+The jukebox from v0.1 is paused: its code is still in `src/jukebox/` but it is not in the room.
+
+## Change the records
+
+Edit `src/wall/crate.ts`. Each row has a name and up to eight albums, given by artist, title and year. The room finds each album on Spotify and uses its real cover. Before Spotify is connected, covers and track lists come from Apple's public iTunes Search API, so the wall is never blank. Lookups are cached in the browser; clear site data to force a fresh lookup.
 
 ## Run it
 
@@ -25,11 +32,13 @@ Use `127.0.0.1`, not `localhost`. Spotify only accepts loopback IP addresses for
 2. Under **Redirect URIs**, add `http://127.0.0.1:5173/`. When the site is deployed, also add its address, for example `https://pit.example.com/`.
 3. Under **APIs used**, enable both **Web API** and **Web Playback SDK**.
 4. Under **User Management**, add each guest's Spotify email. Development mode allows at most five users, and each one needs Premium.
-5. Copy the app's **Client ID**. Either paste it into the jukebox panel, or put it in `.env.local` as `VITE_SPOTIFY_CLIENT_ID=...`.
+5. Copy the app's **Client ID**. Either paste it into the turntable panel (Turntable, then the Spotify tab), or put it in `.env.local` as `VITE_SPOTIFY_CLIENT_ID=...`.
 
 **Never put the client secret in this project.** Sign-in uses PKCE, which needs only the Client ID.
 
-If the in-page player cannot start on a device, the jukebox switches to remote mode: it controls the Spotify app the guest already has open.
+If the in-page player cannot start on a device, the turntable switches to remote mode: it controls the Spotify app the guest already has open.
+
+Spotify plays on one device at a time per account, so starting a record here pauses Spotify anywhere else on the same account.
 
 ## How the TV works
 
@@ -43,12 +52,17 @@ If the in-page player cannot start on a device, the jukebox switches to remote m
 ```
 src/
   main.ts                 renderer, camera stations, input, frame loop
-  scene/room.ts           room geometry and the station table
+  scene/room.ts           room geometry, furniture and the station table
+  scene/lava-lamp.ts      lava lamps (marching-cubes wax)
   tv/                     channels, schedule (tested), Archive lookup, TV player
-  jukebox/panel.ts        the jukebox glass (canvas texture)
-  wall/record-wall.ts     album sleeves on the back wall
+  wall/crate.ts           which records hang on the wall
+  wall/lookup.ts          finds each record on Spotify (or iTunes for covers before sign-in)
+  wall/record-wall.ts     sleeves: on the wall, in your hands, or by the turntable
+  wall/turntable.ts       platter, record face, tonearm and start button
+  wall/deck.ts            the record ritual: pick, place, needle, start, follow the song
+  jukebox/panel.ts        the jukebox glass (paused, not in the room)
   music/                  MusicSource interface, Spotify (PKCE + SDK + remote mode), demo synth
-  ui/                     styles and the jukebox controls
+  ui/                     styles and the music connection controls
 scripts/                  smoke test, local test server, test-tape generator
 docs/plan.md              plan, storyboard and board links
 ```
@@ -64,9 +78,10 @@ npm run smoke                              # headless Chrome: desktop, phone, no
 
 The smoke test uses generated test-pattern "tapes", so it runs without reaching the Archive or Spotify.
 
-## Known limits in v0.1
+## Known limits
 
 - Spotify playback has not been tested against a live account from this repo yet. The first real sign-in is the next check.
-- Friends do not see each other yet. Shared presence and a shared jukebox come in Sprint 4.
-- On a portrait phone, the Room view shows the pit and the record wall. Use the TV and Jukebox buttons to see those.
-- The visualizer is choreographed rather than driven by the audio, because Spotify does not give new apps any audio data.
+- In demo mode every record plays the generated lounge band; the needle still picks the song.
+- Some albums are not in Apple's catalog (for example Doggystyle), so they show a printed stand-in cover until Spotify is connected.
+- Friends do not see each other yet. Shared presence and a shared turntable come in Sprint 4.
+- On a portrait phone, the Room view shows the pit and the record wall. Use the TV and Turntable buttons to see those.

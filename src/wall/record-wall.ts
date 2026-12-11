@@ -1,12 +1,29 @@
 import * as THREE from 'three';
 import type { PlaylistInfo } from '../music/source';
+import type { Pose } from '../scene/room';
+import type { CrateAlbum } from './crate';
 
 /**
- * The record wall: 18 sleeves on the back wall. Filled with the account's saved
- * Spotify albums (cover art from i.scdn.co, which sends CORS headers, so WebGL
- * can draw it). Tap a sleeve to play the album. The turntable, the needle and
- * track-by-needle-position arrive in Sprint 3.
+ * The record wall: sleeves leaning on ledges, one row per entry in crate.ts.
+ *
+ * A sleeve can be on the wall, in your hands (held up in front of the camera),
+ * or standing beside the turntable while its record plays. Sleeves glide between
+ * those places. Cover art comes from Spotify or iTunes, both of which send CORS
+ * headers, so WebGL can draw it.
  */
+
+export interface WallRecord {
+  slot: number;
+  rowName: string;
+  title: string;
+  artist: string;
+  year?: number;
+  art?: string;
+  /** The Spotify (or demo) album to play. Unknown until it has been looked up. */
+  album?: PlaylistInfo;
+  /** Set for curated sleeves, so the album can be looked up later. */
+  crate?: CrateAlbum;
+}
 
 const PALETTE = ['#d0561c', '#e8a92a', '#5f6a1f', '#8a2f1a', '#2f5d62', '#b5541f', '#6e2e10', '#c9a24a'];
 
@@ -27,7 +44,7 @@ const emptyTex = cover((g) => {
   g.strokeStyle = 'rgba(243,226,192,.25)'; g.strokeRect(6, 6, 244, 244);
 });
 
-/** A generated cover for albums with no art (demo mode). */
+/** A printed stand-in sleeve, shown until the real cover arrives (or if there is none). */
 function generated(name: string, artist: string, i: number): THREE.CanvasTexture {
   return cover((g) => {
     g.fillStyle = PALETTE[i % PALETTE.length]; g.fillRect(0, 0, 256, 256);
@@ -35,46 +52,107 @@ function generated(name: string, artist: string, i: number): THREE.CanvasTexture
     for (let k = 0; k < 5; k++) { g.beginPath(); g.arc(128, 300, 220 - k * 36, Math.PI, 0); g.lineTo(128, 300); g.fill(); g.fillStyle = k % 2 ? PALETTE[(i + 3) % PALETTE.length] : PALETTE[(i + 5) % PALETTE.length]; }
     g.fillStyle = '#f3e2c0'; g.font = 'bold 24px Georgia, serif'; g.textAlign = 'left';
     const words = name.split(' '); let line = '', y = 40;
-    for (const w of words) { if (g.measureText(line + w).width > 220) { g.fillText(line, 16, y); y += 28; line = ''; } line += w + ' '; }
+    for (const w of words) { if (line && g.measureText(line + w).width > 220) { g.fillText(line, 16, y); y += 28; line = ''; } line += w + ' '; }
     g.fillText(line, 16, y);
     g.font = '14px sans-serif'; g.fillText(artist, 16, y + 22);
   });
 }
 
+type Place = 'wall' | 'held' | 'deck';
+
 export class RecordWall {
-  albums: PlaylistInfo[] = [];
+  records: (WallRecord | undefined)[];
+  /** Slot in your hands, or -1. */
+  held = -1;
+  /** Slot whose record is on the turntable, or -1. */
+  onDeck = -1;
+  private places: Place[];
+  private loads: number[];
   private loader = new THREE.TextureLoader();
-  private playing = -1;
+  private tmpPos = new THREE.Vector3();
+  private tmpQuat = new THREE.Quaternion();
+  private turn = new THREE.Quaternion();
+  private axis = new THREE.Vector3(0, 1, 0);
 
-  constructor(private sleeves: THREE.Mesh[]) {
+  constructor(private sleeves: THREE.Mesh[], private homes: Pose[], private stand: Pose) {
     this.loader.setCrossOrigin('anonymous');
-    sleeves.forEach((m) => { m.material = new THREE.MeshLambertMaterial({ map: emptyTex }); });
+    this.records = sleeves.map(() => undefined);
+    this.places = sleeves.map(() => 'wall');
+    this.loads = sleeves.map(() => 0);
+    sleeves.forEach((m) => { m.material = new THREE.MeshLambertMaterial({ map: emptyTex, side: THREE.DoubleSide }); });
   }
 
-  setAlbums(albums: PlaylistInfo[]): void {
-    this.albums = albums.slice(0, this.sleeves.length);
-    this.playing = -1;
+  /** Hang a record in a slot (or empty it). Keeps the current cover if nothing changed. */
+  set(slot: number, rec: WallRecord | undefined): void {
+    const prev = this.records[slot];
+    this.records[slot] = rec;
+    const m = this.sleeves[slot];
+    const mat = m.material as THREE.MeshLambertMaterial;
+    m.userData.action = rec ? { record: slot } : { go: 'wall' };
+    if (!rec) { mat.map = emptyTex; mat.needsUpdate = true; this.loads[slot]++; return; }
+    if (prev && prev.title === rec.title && prev.art === rec.art) return;
+    if (!prev || prev.title !== rec.title || !rec.art) { mat.map = generated(rec.title, rec.artist, slot); mat.needsUpdate = true; }
+    if (rec.art) this.loadArt(slot, rec.art);
+  }
+
+  private loadArt(slot: number, url: string): void {
+    const ticket = ++this.loads[slot];
+    const mat = this.sleeves[slot].material as THREE.MeshLambertMaterial;
+    this.loader.load(url, (tex) => {
+      if (this.loads[slot] !== ticket) { tex.dispose(); return; }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      mat.map = tex; mat.needsUpdate = true;
+    }, undefined, () => { /* keep the printed stand-in */ });
+  }
+
+  /** Take a sleeve off the wall and hold it up. Any other held sleeve goes back. */
+  pick(slot: number): void {
+    if (this.held >= 0 && this.held !== slot) this.places[this.held] = this.held === this.onDeck ? 'deck' : 'wall';
+    this.held = slot;
+    this.places[slot] = 'held';
+  }
+
+  putBack(): void {
+    if (this.held < 0) return;
+    this.places[this.held] = this.held === this.onDeck ? 'deck' : 'wall';
+    this.held = -1;
+  }
+
+  /** The held sleeve goes to the stand by the turntable; the last one goes home. */
+  toDeck(): number {
+    const slot = this.held;
+    if (slot < 0) return -1;
+    if (this.onDeck >= 0 && this.onDeck !== slot) this.places[this.onDeck] = 'wall';
+    this.onDeck = slot;
+    this.places[slot] = 'deck';
+    this.held = -1;
+    return slot;
+  }
+
+  /** Clear the turntable: its sleeve goes back on the wall. */
+  clearDeck(): void {
+    if (this.onDeck >= 0 && this.onDeck !== this.held) this.places[this.onDeck] = 'wall';
+    this.onDeck = -1;
+  }
+
+  /** Glide every sleeve toward its place. Call once per frame. */
+  tick(camera: THREE.PerspectiveCamera, t: number, still: boolean): void {
+    const k = still ? 1 : 0.12;
     this.sleeves.forEach((m, i) => {
-      const a = this.albums[i];
-      const mat = m.material as THREE.MeshLambertMaterial;
-      m.position.z = -5.93; m.scale.setScalar(1);
-      if (!a) { mat.map = emptyTex; mat.needsUpdate = true; m.userData.action = { go: 'wall' }; return; }
-      m.userData.action = { record: i };
-      mat.map = generated(a.name, a.owner ?? '', i); mat.needsUpdate = true;
-      if (a.art) {
-        this.loader.load(a.art, (tex) => {
-          if (this.albums[i] !== a) { tex.dispose(); return; }
-          tex.colorSpace = THREE.SRGBColorSpace;
-          mat.map = tex; mat.needsUpdate = true;
-        }, undefined, () => { /* keep the generated cover */ });
+      const place = this.places[i];
+      if (place === 'held') {
+        // Held up in front of you, a little above the panel at the bottom of the screen.
+        const dist = camera.aspect < 0.8 ? 1.45 : 1.15;
+        camera.getWorldDirection(this.tmpPos).multiplyScalar(dist).add(camera.position);
+        this.tmpPos.y += dist * 0.09;
+        this.turn.setFromAxisAngle(this.axis, still ? 0 : Math.sin(t / 900) * 0.18);
+        this.tmpQuat.copy(camera.quaternion).multiply(this.turn);
+      } else {
+        const p = place === 'deck' ? this.stand : this.homes[i];
+        this.tmpPos.copy(p.pos); this.tmpQuat.copy(p.quat);
       }
+      m.position.lerp(this.tmpPos, k);
+      m.quaternion.slerp(this.tmpQuat, k);
     });
-  }
-
-  /** Pull the playing sleeve slightly off the wall. */
-  markPlaying(i: number): void {
-    if (this.playing >= 0) { const m = this.sleeves[this.playing]; m.position.z = -5.93; m.scale.setScalar(1); }
-    this.playing = i;
-    if (i >= 0) { const m = this.sleeves[i]; m.position.z = -5.8; m.scale.setScalar(1.12); }
   }
 }

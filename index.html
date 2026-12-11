@@ -19,7 +19,7 @@
     <div class="door-card">
       <p class="addr">No. 1970</p>
       <h1 id="door-title">The Conversation Pit</h1>
-      <p id="door-note">Shag carpet, a sunken sofa, the TV on and the jukebox warm.</p>
+      <p id="door-note">Shag carpet, a sunken sofa, the TV on and a record waiting on the wall.</p>
       <button id="knock" type="button">Knock</button>
       <p class="fine">Sound starts when you knock.</p>
     </div>
@@ -31,7 +31,7 @@
     <section id="tvbar" class="panel" hidden aria-label="Pit TV">
       <div class="tv-now">
         <strong id="tv-ch">CH --</strong>
-        <span id="tv-label">Tuning…</span>
+        <span id="tv-label">Tuning&hellip;</span>
       </div>
       <div class="row">
         <button id="tv-next" type="button">Channel up</button>
@@ -39,7 +39,17 @@
       </div>
     </section>
 
-    <section id="juke" class="panel" hidden aria-label="Jukebox">
+    <section id="sleeve" class="panel" hidden aria-label="The record in your hands">
+      <p id="sl-row" class="eyebrow"></p>
+      <h2 id="sl-title"></h2>
+      <p id="sl-artist"></p>
+      <div class="row">
+        <button id="sl-play" type="button" class="primary">Put it on the turntable</button>
+        <button id="sl-back" type="button">Put it back</button>
+      </div>
+    </section>
+
+    <section id="deck" class="panel" hidden aria-label="Turntable">
       <div class="tabs" role="tablist">
         <button id="src-spotify" type="button" role="tab">Spotify</button>
         <button id="src-demo" type="button" role="tab">Demo music</button>
@@ -56,28 +66,30 @@
 
       <div id="sp-signin" hidden>
         <p>Spotify Premium is required. Guests must be on the app's user list (up to five).</p>
-        <button id="sp-login" type="button">Sign in with Spotify</button>
+        <button id="sp-login" type="button" class="primary">Sign in with Spotify</button>
       </div>
 
-      <div id="player" hidden>
-        <p id="status" aria-live="polite"></p>
-        <ul id="playlists"></ul>
-        <div class="row transport">
-          <button id="prev" type="button" aria-label="Previous track">⏮</button>
-          <button id="play" type="button" aria-label="Play or pause">⏯</button>
-          <button id="next" type="button" aria-label="Next track">⏭</button>
-          <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7" aria-label="Volume" />
-        </div>
-        <button id="sp-logout" class="link" type="button" hidden>Sign out of Spotify</button>
+      <p id="status" aria-live="polite"></p>
+      <p id="deck-now">The turntable is empty.</p>
+      <ol id="tracks" aria-label="Songs on this record. Pick one to drop the needle there."></ol>
+      <div class="row transport">
+        <button id="deck-start" type="button" class="primary" aria-pressed="false">Start</button>
+        <button id="deck-arm" type="button">Drop the needle</button>
+        <button id="deck-eject" type="button">Put it away</button>
       </div>
+      <div class="row">
+        <label for="vol" class="fine">Volume</label>
+        <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7" />
+      </div>
+      <button id="sp-logout" class="link" type="button" hidden>Sign out of Spotify</button>
     </section>
 
     <nav id="nav" aria-label="Move around the room">
       <button type="button" data-go="room">Room</button>
       <button type="button" data-go="pit">Pit</button>
       <button type="button" data-go="tv">TV</button>
-      <button type="button" data-go="jukebox">Jukebox</button>
       <button type="button" data-go="wall">Records</button>
+      <button type="button" data-go="deck">Turntable</button>
     </nav>
   </div>
 
