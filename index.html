@@ -31,12 +31,17 @@
     <section id="tvbar" class="panel" hidden aria-label="Pit TV">
       <div class="tv-now">
         <strong id="tv-ch">CH --</strong>
-        <span id="tv-label">Tuning…</span>
+        <span id="tv-label">Tuning&hellip;</span>
       </div>
-      <div class="row">
-        <button id="tv-next" type="button">Channel up</button>
-        <a id="tv-link" href="#" target="_blank" rel="noopener">On the Archive</a>
+      <div class="row tv-controls">
+        <button id="tv-prev" type="button" aria-label="Channel down">Ch &minus;</button>
+        <button id="tv-next" type="button" aria-label="Channel up">Ch +</button>
+        <button id="tv-voldown" type="button" aria-label="Volume down">Vol &minus;</button>
+        <button id="tv-volup" type="button" aria-label="Volume up">Vol +</button>
+        <button id="tv-mute" type="button" aria-pressed="false">Mute</button>
+        <button id="tv-power" type="button" aria-pressed="true">Turn off</button>
       </div>
+      <p class="fine"><span id="tv-vol">Volume 10 of 10</span> &middot; <a id="tv-link" href="#" target="_blank" rel="noopener">On the Archive</a></p>
     </section>
 
     <section id="deck" class="panel" hidden aria-label="Record player">
@@ -57,6 +62,7 @@
         <ol id="tracks"></ol>
         <div class="row transport">
           <button id="start" class="primary" type="button">Start</button>
+          <button id="shelve" type="button">Sleeve back on the shelf</button>
           <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7" aria-label="Volume" />
         </div>
       </div>

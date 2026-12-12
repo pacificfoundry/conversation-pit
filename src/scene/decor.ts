@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { MarchingCubes } from 'three/examples/jsm/objects/MarchingCubes.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { stoneTexture } from './textures';
+import { woodBox, woodMat } from './woods';
 
 /**
  * Furnishings, drawn from how real pits were done: the Miller House pit
@@ -67,7 +69,7 @@ export function stoneRim(scene: THREE.Scene, r: number): void {
 
 /** Smoked-glass coffee table on a walnut drum, in the pit's center. */
 export function coffeeTable(scene: THREE.Scene, floorY: number): void {
-  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.36, 40), lam({ color: PALETTE.walnut }));
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.36, 40), woodMat('walnut', 2.8, 0.36));
   drum.position.set(0, floorY + 0.18, 0); scene.add(drum);
   const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.02, 64), std({ color: 0x2a1a10, transparent: true, opacity: 0.55, roughness: 0.05, metalness: 0.3 }));
   glass.position.set(0, floorY + 0.37, 0); scene.add(glass);
@@ -78,29 +80,28 @@ export function coffeeTable(scene: THREE.Scene, floorY: number): void {
 /** Exposed ceiling beams. */
 export function beams(scene: THREE.Scene): void {
   const geo = new THREE.BoxGeometry(16, 0.2, 0.24);
-  const mat = lam({ color: 0x2e1a0c });
+  const mat = woodMat('walnut', 16, 0.24, 0x8a7060);
   for (let z = -4.8; z <= 4.8; z += 2.4) { const b = new THREE.Mesh(geo, mat); b.position.set(0, 3.1, z); scene.add(b); }
 }
 
 /** Walnut credenza under the record wall, with floor speakers either side. */
 export function hifiFurniture(scene: THREE.Scene): void {
-  const front = canvasTex(512, 128, (g) => {
-    g.fillStyle = '#4a2a14'; g.fillRect(0, 0, 512, 128);
-    for (let x = 0; x < 512; x += 16) { g.fillStyle = x % 32 ? '#552f17' : '#3e2210'; g.fillRect(x, 8, 12, 112); }
-    g.fillStyle = '#2a170a'; g.fillRect(254, 0, 4, 128);
-  });
-  const cred = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.5, 0.5), [lam({ color: PALETTE.walnut }), lam({ color: PALETTE.walnut }), lam({ color: 0x5a3519 }), lam({ color: PALETTE.walnut }), lam({ map: front }), lam({ color: PALETTE.walnut })]);
-  cred.position.set(0, 0.37, -5.68); scene.add(cred);
+  // Solid walnut with the grain running the length; three teak doors; the top overhangs.
+  const cred = woodBox('walnut', 3.0, 0.44, 0.5); cred.position.set(0, 0.37, -5.68); scene.add(cred);
+  const top = woodBox('walnut', 3.1, 0.03, 0.56); top.position.set(0, 0.605, -5.68); scene.add(top);
+  for (const x of [-1.0, 0, 1.0]) { const d = woodBox('teak', 0.96, 0.36, 0.01); d.position.set(x, 0.37, -5.425); scene.add(d); }
+  for (const x of [-0.52, 0.52]) { const pull = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.12, 0.012), std({ color: 0xc9a24a, metalness: 0.8, roughness: 0.35 })); pull.position.set(x, 0.4, -5.415); scene.add(pull); }
   for (const x of [-1.4, 1.4]) for (const z of [-5.88, -5.48]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.012, 0.12, 8), lam({ color: 0x2a170a }));
-    leg.position.set(x, 0.06, z); scene.add(leg);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.012, 0.15, 8), lam({ color: 0x2a170a }));
+    leg.position.set(x, 0.075, z); scene.add(leg);
   }
   const grille = canvasTex(128, 256, (g) => {
     g.fillStyle = '#5a4030'; g.fillRect(0, 0, 128, 256);
     for (let y = 0; y < 256; y += 3) { g.fillStyle = y % 6 ? '#4c3626' : '#66493a'; g.fillRect(0, y, 128, 1); }
   });
   for (const x of [-2.05, 2.05]) {
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.0, 0.34), [lam({ color: PALETTE.walnut }), lam({ color: PALETTE.walnut }), lam({ color: PALETTE.walnut }), lam({ color: PALETTE.walnut }), lam({ map: grille }), lam({ color: PALETTE.walnut })]);
+    const w = woodMat('walnut', 0.5, 1.0);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.0, 0.34), [w, w, w, w, lam({ map: grille }), w]);
     box.position.set(x, 0.5, -5.72); scene.add(box);
   }
 }
@@ -108,19 +109,9 @@ export function hifiFurniture(scene: THREE.Scene): void {
 /** Stone fireplace on the right wall with a live fire and a sunburst mirror. */
 export function fireplace(scene: THREE.Scene): Decor {
   const g = new THREE.Group(); g.position.set(7.68, 0, 0.6); g.rotation.y = -Math.PI / 2; scene.add(g);
-  const stone = canvasTex(512, 512, (c) => {
-    c.fillStyle = '#5c544a'; c.fillRect(0, 0, 512, 512);
-    for (let y = 0; y < 512; y += 36) {
-      let x = (y / 36) % 2 ? -20 : 0;
-      while (x < 512) {
-        const w = 40 + Math.random() * 60;
-        c.fillStyle = `hsl(${25 + Math.random() * 15}, ${8 + Math.random() * 12}%, ${38 + Math.random() * 22}%)`;
-        c.beginPath(); c.roundRect(x + 3, y + 3, w - 6, 30, 8); c.fill(); x += w;
-      }
-    }
-  });
-  stone.wrapS = stone.wrapT = THREE.RepeatWrapping; stone.repeat.set(1.5, 2);
-  const stoneMat = lam({ map: stone });
+  // Ledgestone laid in long horizontal courses, as on Wright's hearths.
+  const stone = stoneTexture(); stone.repeat.set(1.6, 2);
+  const stoneMat = lam({ map: stone, bumpMap: stone, bumpScale: 2 } as THREE.MeshLambertMaterialParameters);
   const chimney = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.2, 0.6), stoneMat); chimney.position.set(0, 1.6, 0); g.add(chimney);
   const hearth = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.3, 0.6), stoneMat); hearth.position.set(0, 0.15, 0.55); g.add(hearth);
   const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 0.4), lam({ color: 0x0d0805, side: THREE.BackSide })); box.position.set(0, 0.7, 0.12); g.add(box);
@@ -182,7 +173,7 @@ export function arcLamp(scene: THREE.Scene): void {
 /** A lava lamp on a side table: amber liquid, red wax that rises and falls. */
 export function lavaLamp(scene: THREE.Scene, at: THREE.Vector3): Decor {
   const g = new THREE.Group(); g.position.copy(at); scene.add(g);
-  const table = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.5, 32), lam({ color: PALETTE.walnut }));
+  const table = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.5, 32), woodMat('walnut', 1.6, 0.5));
   table.position.y = 0.25; g.add(table);
   const gold = std({ color: 0xc9a24a, metalness: 0.85, roughness: 0.3 });
   const V = (x: number, y: number) => new THREE.Vector2(x, y);

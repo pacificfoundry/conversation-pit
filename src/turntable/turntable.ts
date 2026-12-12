@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { woodBox } from '../scene/woods';
 import { armSwing, bands as makeBands, radiusFor, RECORD_R, trackAt, OUTER, INNER, type Band } from './grooves';
 import { loadImage, recordFace, sheenTexture, UNKNOWN_BANDS } from './textures';
 import type { RecordInfo } from '../wall/catalog';
@@ -42,7 +43,7 @@ export class Turntable {
   constructor() {
     const g = this.group;
     // Plinth: walnut with a brushed top plate.
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.36), lam({ color: 0x5a3519 }));
+    const plinth = woodBox('walnut', 0.46, 0.05, 0.36);
     plinth.position.set(0.05, 0.025, 0.02); g.add(plinth);
     const plate = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.004, 0.34), std({ color: 0x9a948a, metalness: 0.6, roughness: 0.45 }));
     plate.position.set(0.05, 0.052, 0.02); g.add(plate);

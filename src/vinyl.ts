@@ -38,6 +38,8 @@ export class Vinyl {
   playing?: Slot;
   station: StationName = 'room';
   private loose?: THREE.Mesh;
+  /** Whether the playing record's sleeve is on the easel (or back on the shelf). */
+  private onEasel = false;
   private flipped = false;
   private startedAt = 0;
   private lookups = 0;
@@ -47,6 +49,7 @@ export class Vinyl {
     $('put-on').addEventListener('click', () => { void this.putOn(); });
     $('put-back').addEventListener('click', () => { if (this.inspecting) void this.putBack(this.inspecting); });
     $('start').addEventListener('click', () => { void this.toggle(); });
+    $('shelve').addEventListener('click', () => { void this.shelveSleeve(); });
     d.turntable.onChange(() => this.renderDeck());
     d.music.onReady((src) => { void this.onSource(src); });
   }
@@ -212,10 +215,21 @@ export class Vinyl {
     loose.removeFromParent();
     this.loose = undefined;
     this.playing = slot;
+    this.onEasel = true;
     await turntable.load(r);
     void this.ensureTracks(r);
     this.d.hint('Drag the needle onto a track, then press Start.');
     this.renderPanel();
+  }
+
+  /** Put the playing record's sleeve back on its shelf; the record keeps playing. */
+  async shelveSleeve(): Promise<void> {
+    const slot = this.playing;
+    if (!slot || !this.onEasel) return;
+    this.onEasel = false;
+    this.renderDeck();
+    this.d.wall.group.attach(slot.sleeve);
+    await this.tweens.to(slot.sleeve, { ...slot.home }, 800);
   }
 
   /** Start or stop the record. */
@@ -286,6 +300,7 @@ export class Vinyl {
   private renderDeck(): void {
     const t = this.d.turntable, r = t.record;
     $('start').textContent = t.state === 'playing' ? 'Stop' : 'Start';
+    $('shelve').hidden = !(this.playing && this.onEasel);
     if (!r) return;
     $('now-title').textContent = r.title;
     $('now-artist').textContent = `${r.artist}${r.year ? ` · ${r.year}` : ''}`;

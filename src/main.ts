@@ -15,13 +15,26 @@ async function main(): Promise<void> {
 
   // Renderers: WebGL on top (transparent where the TV punches a hole), CSS3D beneath.
   const canvas = $<HTMLCanvasElement>('gl');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  } catch {
+    // No 3D graphics here (switched off, or a very old device): say so instead of a dead Knock.
+    $('door-note').textContent = 'This room is drawn in 3D, and this browser has 3D graphics switched off. Try Chrome, Safari or Edge on a recent phone or computer, or turn on hardware acceleration in the browser settings.';
+    $('knock').hidden = true;
+    return;
+  }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setClearColor(0x000000, 0);
   const cssRenderer = new CSS3DRenderer({ element: $('css-layer') });
   const cssScene = new THREE.Scene();
 
-  const room = buildRoom();
+  // Shag is drawn as stacked layers; phones get fewer so they stay smooth.
+  // Let the front door paint first; the room takes a moment to build on slower phones.
+  const knock = $<HTMLButtonElement>('knock');
+  knock.disabled = true; knock.textContent = 'Lighting the fire…';
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  const room = buildRoom({ pileLayers: matchMedia('(pointer: coarse)').matches ? 7 : 12 });
   room.scene.background = null; // keep the canvas clear so the CSS layer can show through
   $('stage').style.background = '#140c07';
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 60);
@@ -84,7 +97,21 @@ async function main(): Promise<void> {
     $('tv-label').textContent = i.signal === 'none' ? 'No signal on this tape. Try another channel.' : i.label;
     $<HTMLAnchorElement>('tv-link').href = i.link;
   });
-  $('tv-next').addEventListener('click', () => tv.nextChannel());
+  const renderTv = () => {
+    $('tv-vol').textContent = !tv.on ? 'The set is off' : tv.muted ? 'Muted' : `Volume ${Math.round(tv.volume * 10)} of 10`;
+    $('tv-mute').setAttribute('aria-pressed', String(tv.muted));
+    $('tv-mute').textContent = tv.muted ? 'Unmute' : 'Mute';
+    $('tv-power').setAttribute('aria-pressed', String(tv.on));
+    $('tv-power').textContent = tv.on ? 'Turn off' : 'Turn on';
+    room.tv.power.rotation.y = tv.on ? 0 : 0.6;
+  };
+  const tvDo = (f: () => void) => () => { f(); renderTv(); };
+  $('tv-next').addEventListener('click', tvDo(() => tv.nextChannel()));
+  $('tv-prev').addEventListener('click', tvDo(() => tv.prevChannel()));
+  $('tv-volup').addEventListener('click', tvDo(() => tv.changeVolume(0.1)));
+  $('tv-voldown').addEventListener('click', tvDo(() => tv.changeVolume(-0.1)));
+  $('tv-mute').addEventListener('click', tvDo(() => tv.toggleMute()));
+  $('tv-power').addEventListener('click', tvDo(() => tv.togglePower()));
   tv.setChannel(0);
 
   // Music and the record ritual. The jukebox is paused; the turntable is the player.
@@ -130,7 +157,12 @@ async function main(): Promise<void> {
   });
   const act = (a: Action, point: THREE.Vector3) => {
     if ('go' in a) go(a.go);
-    else if ('tv' in a) { if (station === 'tv' || station === 'pit' || a.tv === 'dial') tv.nextChannel(); else go('tv'); }
+    else if ('tv' in a) {
+      if (a.tv === 'power') tv.togglePower();
+      else if (station === 'tv' || station === 'pit' || a.tv === 'dial') tv.nextChannel();
+      else go('tv');
+      renderTv();
+    }
     else if ('record' in a) void vinyl.pick(a.record);
     else if ('needle' in a) {
       if (station !== 'turntable') go('turntable');
@@ -144,14 +176,18 @@ async function main(): Promise<void> {
     if ((e.target as HTMLElement).closest('input')) return;
     const keys: Record<string, StationName> = { '1': 'room', '2': 'pit', '3': 'tv', '4': 'wall', '5': 'turntable' };
     if (keys[e.key]) go(keys[e.key]);
-    if (e.key === 'c' || e.key === 'C') tv.nextChannel();
+    if (e.key === 'c' || e.key === 'C') { tv.nextChannel(); renderTv(); }
+    if (e.key === '+' || e.key === '=') { tv.changeVolume(0.1); renderTv(); }
+    if (e.key === '-' || e.key === '_') { tv.changeVolume(-0.1); renderTv(); }
+    if (e.key === 'm' || e.key === 'M') { tv.toggleMute(); renderTv(); }
     if (e.key === 'Escape' && vinyl.inspecting) void vinyl.putBack(vinyl.inspecting);
   });
 
   // Front door.
   if (returning === 'signed-in') $('door-note').textContent = 'Spotify is connected. Knock to come back in.';
   if (returning === 'error') $('door-note').textContent = 'Spotify sign-in did not finish. Knock to come in; you can try again at the turntable.';
-  $('knock').addEventListener('click', () => {
+  knock.disabled = false; knock.textContent = 'Knock';
+  knock.addEventListener('click', () => {
     tv.unlock();
     void music.unlock();
     $('door').classList.add('open');

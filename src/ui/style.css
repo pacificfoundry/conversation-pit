@@ -40,6 +40,7 @@ button, input { font: inherit; }
   box-shadow: 0 3px 0 #8a5a10;
 }
 #knock:active { transform: translateY(2px); box-shadow: 0 1px 0 #8a5a10; }
+#knock:disabled { opacity: .75; cursor: progress; }
 .fine { font-size: 12px; opacity: .8; }
 
 /* HUD */
@@ -70,6 +71,10 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .panel a { color: var(--amber); }
 .tv-now { margin-bottom: 8px; }
+.tv-controls { margin-bottom: 6px; }
+.tv-controls button { padding: 8px 10px; }
+#tvbar .fine { margin: 0; }
+#no-webgl { color: var(--cream); max-width: 32ch; margin: 10px auto 0; }
 #tv-ch { color: var(--lcd); font-family: ui-monospace, Menlo, monospace; margin-right: 6px; }
 
 .tabs { display: flex; gap: 6px; margin-bottom: 10px; }

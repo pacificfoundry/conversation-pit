@@ -72,7 +72,7 @@ export class PitTV {
     this.video = v;
 
     const c = document.createElement('canvas');
-    c.width = 320; c.height = 220;
+    c.width = 320; c.height = 240;
     this.overlayCtx = c.getContext('2d')!;
     this.overlayTex = new THREE.CanvasTexture(c);
     this.overlayTex.colorSpace = THREE.SRGBColorSpace;
@@ -87,31 +87,65 @@ export class PitTV {
 
   /** Call from a user gesture (the Knock) so sound is allowed. */
   unlock(): void {
-    this.video.muted = false;
+    this.unlocked = true;
     this.applyVolume();
     void this.video.play().catch(() => {});
   }
 
-  /** Lower the TV under the jukebox. */
+  /** Lower the TV while a record plays. */
   setDucked(d: boolean): void { this.ducked = d; this.applyVolume(); }
 
-  private applyVolume(): void { this.video.volume = this.ducked ? 0.15 : 1; }
+  /** The TV's own volume, 0 to 1, in steps of a tenth. */
+  volume = 1;
+  muted = false;
+  /** Off: dark screen and no sound. Turning it back on lands on the live second. */
+  on = true;
+
+  changeVolume(step: number): void {
+    this.volume = Math.round(Math.max(0, Math.min(1, this.volume + step)) * 10) / 10;
+    if (step > 0) this.muted = false;
+    this.applyVolume();
+    this.showOsd('volume');
+  }
+
+  toggleMute(): void { this.muted = !this.muted; this.applyVolume(); this.showOsd('volume'); }
+
+  togglePower(): void {
+    this.on = !this.on;
+    if (this.on) { this.video.style.visibility = ''; this.loadedId = undefined; this.showOsd('channel'); void this.sync(true); }
+    else { this.video.pause(); this.video.style.visibility = 'hidden'; }
+    this.applyVolume();
+    this.lastNoise = 0;
+    this.emit(nowPlaying(this.channel, Date.now()));
+  }
+
+  private osdKind: 'channel' | 'volume' = 'channel';
+  private showOsd(kind: 'channel' | 'volume'): void { this.osdKind = kind; this.osdUntil = performance.now() + (kind === 'volume' ? 1800 : OSD_MS); }
+
+  private applyVolume(): void {
+    this.video.volume = (this.ducked ? 0.15 : 1) * this.volume;
+    this.video.muted = this.muted || !this.on || !this.unlocked;
+  }
+  private unlocked = false;
 
   setChannel(i: number): void {
     this.index = ((i % this.channels.length) + this.channels.length) % this.channels.length;
     this.loadedId = undefined;
     this.loadedSlot = -1;
-    this.osdUntil = performance.now() + OSD_MS;
+    this.showOsd('channel');
     this.setSignal('tuning');
     this.parts.dial.rotation.y = -this.index * 0.9;
-    void this.sync(true);
+    if (!this.on) this.togglePower(); // changing channel turns the set on
+    else void this.sync(true);
   }
 
   nextChannel(): void { this.setChannel(this.index + 1); }
+  prevChannel(): void { this.setChannel(this.index - 1); }
 
   /** Called every frame. */
   tick(nowMs = Date.now()): void {
     const t = performance.now();
+    if (!this.on) { this.drawOverlay(t, nowMs); return; }
     if (t - this.lastSync > SYNC_EVERY_MS) void this.sync(false, nowMs);
     else {
       // Switch tapes exactly at slot boundaries, not up to 5 s late.
@@ -211,16 +245,37 @@ export class PitTV {
     const label = np.slot.kind === 'break'
       ? `Commercial break · back in ${clock(np.remaining)}`
       : `${tape.title}${tape.year ? ` (${tape.year})` : ''} · ${clock(np.remaining)} left`;
-    const info: TvInfo = { channel: ch, np, label, link: detailsUrl(tape.id), signal: this.signal };
+    const info: TvInfo = { channel: ch, np, label: this.on ? label : 'The set is off.', link: detailsUrl(tape.id), signal: this.signal };
     this.listeners.forEach((f) => f(info));
   }
 
+  /** Curved-glass look for the old tube: dark corners, faint scan lines, a soft glare. */
+  private vignette = (() => {
+    const c = document.createElement('canvas'); c.width = 320; c.height = 240;
+    const g = c.getContext('2d')!;
+    const r = g.createRadialGradient(160, 120, 70, 160, 120, 210);
+    r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(1, 'rgba(0,0,0,.6)');
+    g.fillStyle = r; g.fillRect(0, 0, 320, 240);
+    g.fillStyle = 'rgba(0,0,0,.09)';
+    for (let y = 0; y < 240; y += 3) g.fillRect(0, y, 320, 1);
+    const s = g.createRadialGradient(95, 60, 4, 95, 60, 90);
+    s.addColorStop(0, 'rgba(255,255,255,.10)'); s.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = s; g.fillRect(0, 0, 320, 240);
+    return c;
+  })();
+
   private drawOverlay(t: number, nowMs: number): void {
-    const g = this.overlayCtx, W = 320, H = 220;
+    const g = this.overlayCtx, W = 320, H = 240;
+    if (!this.on) {
+      if (this.lastNoise === -2) return;
+      g.clearRect(0, 0, W, H); g.fillStyle = '#060606'; g.fillRect(0, 0, W, H); g.drawImage(this.vignette, 0, 0);
+      this.overlayTex.needsUpdate = true; this.lastNoise = -2;
+      return;
+    }
     const osd = t < this.osdUntil;
     const noisy = this.signal !== 'ok';
     if (!osd && !noisy) {
-      if (this.lastNoise !== -1) { g.clearRect(0, 0, W, H); this.overlayTex.needsUpdate = true; this.lastNoise = -1; }
+      if (this.lastNoise !== -1) { g.clearRect(0, 0, W, H); g.drawImage(this.vignette, 0, 0); this.overlayTex.needsUpdate = true; this.lastNoise = -1; }
       return;
     }
     if (noisy && t - this.lastNoise < 60 && !osd) return; // ~16 fps static is enough
@@ -238,7 +293,15 @@ export class PitTV {
       g.fillStyle = '#f3e2c0'; g.font = 'bold 18px monospace'; g.textAlign = 'center';
       g.fillText(this.signal === 'none' ? 'NO SIGNAL' : 'TUNING…', W / 2, H - 14);
     }
-    if (osd) {
+    if (osd && this.osdKind === 'volume') {
+      g.textAlign = 'left'; g.font = 'bold 20px monospace';
+      g.fillStyle = '#7dff7a';
+      g.fillText(this.muted ? 'MUTE' : 'VOLUME', 20, H - 52);
+      for (let i = 0; i < 10; i++) {
+        g.fillStyle = !this.muted && i < Math.round(this.volume * 10) ? '#7dff7a' : 'rgba(125,255,122,.2)';
+        g.fillRect(20 + i * 28, H - 40, 22, 18);
+      }
+    } else if (osd) {
       const ch = this.channel;
       g.textAlign = 'right'; g.font = 'bold 44px monospace';
       g.fillStyle = '#000'; g.fillText(`CH ${ch.number}`, W - 14, 52);
@@ -247,6 +310,7 @@ export class PitTV {
       const np = nowPlaying(ch, nowMs);
       if (np.slot.kind === 'break') { g.fillStyle = '#e8a92a'; g.fillText('COMMERCIALS', W - 16, 98); }
     }
+    g.drawImage(this.vignette, 0, 0);
     this.overlayTex.needsUpdate = true;
   }
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { RecordInfo } from './catalog';
 import { CRATES, SLOTS_PER_ROW } from './crates';
 import { loadImage, sleeveBack, sleeveFront } from '../turntable/textures';
+import { woodMat } from '../scene/woods';
 
 /**
  * The record wall: walnut ledges on the back wall, one row per crate, with
@@ -23,7 +24,7 @@ export interface Slot {
   home: { position: THREE.Vector3; quaternion: THREE.Quaternion };
 }
 
-const walnut = new THREE.MeshLambertMaterial({ color: 0x4a2a14 });
+const walnut = woodMat('walnut', 3.2, 0.1);
 const edgeMat = new THREE.MeshLambertMaterial({ color: 0xd9ccb0 });
 
 /** A small engraved brass plate for the front of a ledge, sized to its text. */

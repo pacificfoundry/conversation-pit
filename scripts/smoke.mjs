@@ -44,11 +44,12 @@ const check = (name, ok, detail) => { if (!ok) failures.push(`${name}: ${JSON.st
 async function run(name, url, viewport, steps) {
   const ctx = await browser.newContext({ viewport, reducedMotion: 'reduce', isMobile: viewport.width < 600, hasTouch: viewport.width < 600 });
   const page = await ctx.newPage();
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(30000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(url);
-  await page.waitForTimeout(800);
+  await page.goto(url, { timeout: 60000 });
+  await page.waitForSelector('#knock:not([disabled])', { timeout: 60000 });
+  await page.waitForTimeout(300);
   await steps(page);
   check(`${name}: no page errors`, errors.length === 0, errors);
   await ctx.close();
@@ -80,6 +81,16 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/', { width: 1280, 
   const before = await page.textContent('#tv-ch');
   await page.mouse.click(640, 420); await page.waitForTimeout(1500);
   check('tapping the screen changes channel', (await page.textContent('#tv-ch')) !== before, before);
+  await page.click('#tv-voldown'); await page.click('#tv-voldown');
+  check('volume down lowers the TV', (await page.textContent('#tv-vol')) === 'Volume 8 of 10' && Math.abs((await page.evaluate(() => window.pit.tv.video.volume)) - 0.8) < 0.01, await page.textContent('#tv-vol'));
+  await page.click('#tv-mute');
+  check('mute silences the TV', await page.evaluate(() => window.pit.tv.video.muted), null);
+  await page.click('#tv-mute'); await page.click('#tv-volup'); await page.click('#tv-volup');
+  await page.click('#tv-power'); await page.waitForTimeout(300);
+  check('turn off darkens the set', (await page.evaluate(() => !window.pit.tv.on && window.pit.tv.video.muted)) && (await page.textContent('#tv-vol')) === 'The set is off', null);
+  await page.click('#tv-power'); await page.waitForTimeout(1500);
+  const on = await tv(page);
+  check('turn on resumes the channel', on.ready >= 2 && !on.paused, on);
 
   // The record wall: two curated rows from crates.ts; "Your Records" fills after Spotify sign-in.
   await page.click('[data-go="wall"]'); await page.waitForTimeout(800);
@@ -125,6 +136,12 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/', { width: 1280, 
   await page.click('#tracks li:nth-child(2) button'); await page.waitForTimeout(800);
   d = await deck(page);
   check('track list cues track 2', d.track === 1 && d.song === 'Avocado Afternoon', d);
+  check('sleeve stands on the easel', await page.isVisible('#shelve'), null);
+  await page.click('#shelve'); await page.waitForTimeout(1200);
+  d = await deck(page);
+  const shelved = await page.evaluate(() => window.pit.wall.slots[0].sleeve.parent === window.pit.wall.group);
+  check('sleeve goes back on the shelf while the record plays', shelved && d.state === 'playing' && d.playing && !(await page.isVisible('#shelve')), { shelved, d });
+  await shot(page, 'd8_shelved');
   const sb = await page.evaluate(() => window.pit.startOnScreen());
   await page.mouse.click(sb.x, sb.y); await page.waitForTimeout(800);
   d = await deck(page);
