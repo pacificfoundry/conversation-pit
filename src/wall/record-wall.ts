@@ -7,7 +7,8 @@ import type { CrateAlbum } from './crate';
  * The record wall: sleeves leaning on ledges, one row per entry in crate.ts.
  *
  * A sleeve can be on the wall, in your hands (held up in front of the camera),
- * or standing beside the turntable while its record plays. Sleeves glide between
+ * or standing on the easel beside the turntable while its record plays (or back
+ * on the shelf, if you put it there; the record keeps playing). Sleeves glide between
  * those places. Cover art comes from Spotify or iTunes, both of which send CORS
  * headers, so WebGL can draw it.
  */
@@ -66,15 +67,18 @@ export class RecordWall {
   held = -1;
   /** Slot whose record is on the turntable, or -1. */
   onDeck = -1;
+  /** Whether the playing record's sleeve stands on the easel (true) or went back on the shelf. */
+  standing = true;
   private places: Place[];
   private loads: number[];
   private loader = new THREE.TextureLoader();
   private tmpPos = new THREE.Vector3();
   private tmpQuat = new THREE.Quaternion();
+  private tmpScale = new THREE.Vector3();
   private turn = new THREE.Quaternion();
   private axis = new THREE.Vector3(0, 1, 0);
 
-  constructor(private sleeves: THREE.Mesh[], private homes: Pose[], private stand: Pose) {
+  constructor(private sleeves: THREE.Mesh[], private homes: Pose[], private easel: Pose) {
     this.loader.setCrossOrigin('anonymous');
     this.records = sleeves.map(() => undefined);
     this.places = sleeves.map(() => 'wall');
@@ -107,15 +111,33 @@ export class RecordWall {
 
   /** Take a sleeve off the wall and hold it up. Any other held sleeve goes back. */
   pick(slot: number): void {
-    if (this.held >= 0 && this.held !== slot) this.places[this.held] = this.held === this.onDeck ? 'deck' : 'wall';
+    if (this.held >= 0 && this.held !== slot) this.places[this.held] = this.restPlace(this.held);
     this.held = slot;
     this.places[slot] = 'held';
   }
 
   putBack(): void {
     if (this.held < 0) return;
-    this.places[this.held] = this.held === this.onDeck ? 'deck' : 'wall';
+    this.places[this.held] = this.restPlace(this.held);
     this.held = -1;
+  }
+
+  private restPlace(slot: number): Place { return slot === this.onDeck && this.standing ? 'deck' : 'wall'; }
+
+  /** The playing record's sleeve goes back on the shelf; the record keeps playing. */
+  shelve(): void {
+    if (this.onDeck < 0) return;
+    this.standing = false;
+    if (this.held === this.onDeck) this.held = -1;
+    this.places[this.onDeck] = 'wall';
+  }
+
+  /** The playing record's sleeve stands on the easel by the turntable. */
+  stand(): void {
+    if (this.onDeck < 0) return;
+    this.standing = true;
+    if (this.held === this.onDeck) this.held = -1;
+    this.places[this.onDeck] = 'deck';
   }
 
   /** The held sleeve goes to the stand by the turntable; the last one goes home. */
@@ -124,6 +146,7 @@ export class RecordWall {
     if (slot < 0) return -1;
     if (this.onDeck >= 0 && this.onDeck !== slot) this.places[this.onDeck] = 'wall';
     this.onDeck = slot;
+    this.standing = true;
     this.places[slot] = 'deck';
     this.held = -1;
     return slot;
@@ -148,9 +171,11 @@ export class RecordWall {
         this.turn.setFromAxisAngle(this.axis, still ? 0 : Math.sin(t / 900) * 0.18);
         this.tmpQuat.copy(camera.quaternion).multiply(this.turn);
       } else {
-        const p = place === 'deck' ? this.stand : this.homes[i];
+        const p = place === 'deck' ? this.easel : this.homes[i];
         this.tmpPos.copy(p.pos); this.tmpQuat.copy(p.quat);
       }
+      const s = place === 'deck' ? this.easel.scale ?? 1 : 1;
+      m.scale.lerp(this.tmpScale.set(s, s, s), k);
       m.position.lerp(this.tmpPos, k);
       m.quaternion.slerp(this.tmpQuat, k);
     });

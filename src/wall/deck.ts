@@ -41,6 +41,7 @@ export class Deck {
     music.onState((s) => this.onState(s));
     $('sl-play').addEventListener('click', () => { void this.putOnTurntable(); });
     $('sl-back').addEventListener('click', () => this.putBack());
+    $('deck-sleeve').addEventListener('click', () => this.toggleSleeve());
     $('deck-start').addEventListener('click', () => this.pressStart());
     $('deck-arm').addEventListener('click', () => this.tapArm());
     $('deck-eject').addEventListener('click', () => this.eject());
@@ -115,14 +116,27 @@ export class Deck {
     $('sl-row').textContent = rec.rowName;
     $('sl-title').textContent = rec.title;
     $('sl-artist').textContent = rec.year ? `${rec.artist}, ${rec.year}` : rec.artist;
-    $('sl-play').textContent = slot === this.wall.onDeck ? 'Back to the turntable' : 'Put it on the turntable';
+    const playing = slot === this.wall.onDeck;
+    $('sl-play').textContent = playing ? 'Stand it by the turntable' : 'Put it on the turntable';
+    $('sl-back').textContent = playing ? 'Put it back on the shelf' : 'Put it back';
     $('sleeve').hidden = false;
     this.ui.hint('You take it off the wall. Put it on the turntable, or put it back.');
   }
 
   putBack(): void {
-    this.wall.putBack();
+    // The sleeve of the record that is playing goes to the shelf; the record keeps playing.
+    if (this.wall.held >= 0 && this.wall.held === this.wall.onDeck) this.wall.shelve();
+    else this.wall.putBack();
     $('sleeve').hidden = true;
+    this.render();
+  }
+
+  /** Move the playing record's sleeve between the easel and its place on the shelf. */
+  toggleSleeve(): void {
+    if (this.wall.onDeck < 0) return;
+    if (this.wall.standing) { this.wall.shelve(); this.ui.hint('The sleeve is back on the shelf. The record keeps playing.'); }
+    else { this.wall.stand(); this.ui.hint('The sleeve stands on the easel by the turntable.'); }
+    this.render();
   }
 
   get holding(): boolean { return this.wall.held >= 0; }
@@ -134,7 +148,7 @@ export class Deck {
     const rec = this.wall.records[slot];
     $('sleeve').hidden = true;
     if (!rec) return;
-    if (slot === this.wall.onDeck) { this.wall.putBack(); this.ui.go('deck'); return; }
+    if (slot === this.wall.onDeck) { this.wall.stand(); this.render(); this.ui.go('deck'); return; }
     if (this.requested) { await this.music.run((s) => s.pause()); this.requested = null; }
     this.tt.setRunning(false);
     this.wall.toDeck();
@@ -268,6 +282,8 @@ export class Deck {
     $('deck-arm').textContent = this.tt.needle === null ? 'Drop the needle' : 'Lift the needle';
     $<HTMLButtonElement>('deck-arm').disabled = !has;
     $<HTMLButtonElement>('deck-eject').disabled = !has;
+    $<HTMLButtonElement>('deck-sleeve').disabled = !has || this.wall.onDeck < 0;
+    $('deck-sleeve').textContent = this.wall.standing ? 'Put the sleeve on the shelf' : 'Stand the sleeve by the deck';
     const ol = $('tracks');
     ol.replaceChildren();
     this.tt.tracks.forEach((t, i) => {

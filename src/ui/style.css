@@ -70,6 +70,9 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .panel a { color: var(--amber); }
 .tv-now { margin-bottom: 8px; }
+.tv-controls { margin-bottom: 6px; }
+.tv-controls button { padding: 8px 10px; }
+#tvbar .fine { margin: 0; }
 #tv-ch { color: var(--lcd); font-family: ui-monospace, Menlo, monospace; margin-right: 6px; }
 
 .tabs { display: flex; gap: 6px; margin-bottom: 10px; }

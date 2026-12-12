@@ -25,7 +25,11 @@ async function main(): Promise<void> {
   const cssRenderer = new CSS3DRenderer({ element: $('css-layer') });
   const cssScene = new THREE.Scene();
 
-  const room = buildRoom();
+  // Shag pile layers: fewer on phones, where every layer costs more.
+  const phone = matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 700;
+  const pileParam = new URLSearchParams(location.search).get('pile'); // ?pile=0 for slow test machines
+  const pileLayers = pileParam !== null ? Number(pileParam) : phone ? 6 : 12;
+  const room = buildRoom({ pileLayers });
   room.scene.background = null; // keep the canvas clear so the CSS layer can show through
   $('stage').style.background = '#140c07';
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 60);
@@ -83,8 +87,23 @@ async function main(): Promise<void> {
     $('tv-label').textContent = i.signal === 'none' ? 'No signal on this tape. Try another channel.' : i.label;
     $<HTMLAnchorElement>('tv-link').href = i.link;
   });
-  $('tv-next').addEventListener('click', () => tv.nextChannel());
+  const renderTv = () => {
+    $('tv-vol').textContent = !tv.on ? 'The set is off' : tv.muted ? 'Muted' : `Volume ${Math.round(tv.volume * 10)} of 10`;
+    $('tv-mute').setAttribute('aria-pressed', String(tv.muted));
+    $('tv-mute').textContent = tv.muted ? 'Unmute' : 'Mute';
+    $('tv-power').setAttribute('aria-pressed', String(tv.on));
+    $('tv-power').textContent = tv.on ? 'Turn off' : 'Turn on';
+    room.tv.power.rotation.y = tv.on ? 0 : 0.6;
+  };
+  const tvDo = (f: () => void) => () => { f(); renderTv(); };
+  $('tv-next').addEventListener('click', tvDo(() => tv.nextChannel()));
+  $('tv-prev').addEventListener('click', tvDo(() => tv.prevChannel()));
+  $('tv-volup').addEventListener('click', tvDo(() => tv.changeVolume(0.1)));
+  $('tv-voldown').addEventListener('click', tvDo(() => tv.changeVolume(-0.1)));
+  $('tv-mute').addEventListener('click', tvDo(() => tv.toggleMute()));
+  $('tv-power').addEventListener('click', tvDo(() => tv.togglePower()));
   tv.setChannel(0);
+  renderTv();
 
   // Music, the record wall and the turntable.
   const music = new MusicController();
@@ -107,7 +126,12 @@ async function main(): Promise<void> {
   });
   const act = (a: Action, point: THREE.Vector3) => {
     if ('go' in a) go(a.go);
-    else if ('tv' in a) { if (station === 'tv' || station === 'pit' || a.tv === 'dial') tv.nextChannel(); else go('tv'); }
+    else if ('tv' in a) {
+      if (a.tv === 'power') tv.togglePower();
+      else if (station === 'tv' || station === 'pit' || a.tv === 'dial') tv.nextChannel();
+      else go('tv');
+      renderTv();
+    }
     else if ('record' in a) deck.pick(a.record);
     else if ('deck' in a) {
       if (station !== 'deck' && a.deck !== 'start') { go('deck'); return; }
@@ -120,7 +144,10 @@ async function main(): Promise<void> {
     if ((e.target as HTMLElement).closest('input')) return;
     const keys: Record<string, StationName> = { '1': 'room', '2': 'pit', '3': 'tv', '4': 'wall', '5': 'deck' };
     if (keys[e.key]) go(keys[e.key]);
-    if (e.key === 'c' || e.key === 'C') tv.nextChannel();
+    if (e.key === 'c' || e.key === 'C') { tv.nextChannel(); renderTv(); }
+    if (e.key === '+' || e.key === '=') { tv.changeVolume(0.1); renderTv(); }
+    if (e.key === '-' || e.key === '_') { tv.changeVolume(-0.1); renderTv(); }
+    if (e.key === 'm' || e.key === 'M') { tv.toggleMute(); renderTv(); }
     if (e.key === 'Escape' && deck.holding) deck.putBack();
   });
 
@@ -139,14 +166,23 @@ async function main(): Promise<void> {
   // Frame loop.
   const tmp = new THREE.Vector3();
   let last = performance.now();
+  let thinned = false, frames = 0, slowTime = 0;
   renderer.setAnimationLoop((t) => {
     const dt = Math.min(0.1, (t - last) / 1000); last = t;
-    pos.lerp(goal.pos, 0.06); look.lerp(goal.look, 0.06);
+    // Ease toward the goal at the same speed whatever the frame rate.
+    const k = 1 - Math.exp(-dt * 3.6);
+    pos.lerp(goal.pos, k); look.lerp(goal.look, k);
+    // Slow machine: after the first few seconds, thin the shag to half its layers.
+    if (!thinned && t > 4000) {
+      frames++; slowTime += dt;
+      if (frames === 60) { thinned = true; if (slowTime / frames > 1 / 28) room.setPile(Math.floor(pileLayers / 2)); }
+    }
     camera.position.copy(pos); camera.lookAt(tmp.copy(look));
     tv.tick();
     wall.tick(camera, t, reducedMotion);
     deck.tick(dt, reducedMotion);
     for (const l of room.lavaLamps) l.tick(reducedMotion ? 0 : t, reducedMotion);
+    room.animate(t, reducedMotion);
     renderer.render(room.scene, camera);
     if (tv.css3d) cssRenderer.render(cssScene, camera);
   });
@@ -158,6 +194,8 @@ async function main(): Promise<void> {
   };
   (window as unknown as { pit: object }).pit = {
     go, tv, music, wall, turntable, deck, get station() { return station; },
+    /** Point the camera anywhere (screenshots of corners no station frames). */
+    view: (p: number[], l: number[]) => { goal.pos.set(p[0], p[1], p[2]); goal.look.set(l[0], l[1], l[2]); pos.copy(goal.pos); look.copy(goal.look); },
     sleeveOnScreen: (i: number) => screenOf(room.sleeves[i]),
     onScreen: (name: 'start' | 'record' | 'arm') => screenOf(name === 'start' ? room.deck.startButton : name === 'record' ? room.deck.record : room.deck.armLift.children[1]),
   };

@@ -33,10 +33,15 @@
         <strong id="tv-ch">CH --</strong>
         <span id="tv-label">Tuning&hellip;</span>
       </div>
-      <div class="row">
-        <button id="tv-next" type="button">Channel up</button>
-        <a id="tv-link" href="#" target="_blank" rel="noopener">On the Archive</a>
+      <div class="row tv-controls">
+        <button id="tv-prev" type="button" aria-label="Channel down">Ch &minus;</button>
+        <button id="tv-next" type="button" aria-label="Channel up">Ch +</button>
+        <button id="tv-voldown" type="button" aria-label="Volume down">Vol &minus;</button>
+        <button id="tv-volup" type="button" aria-label="Volume up">Vol +</button>
+        <button id="tv-mute" type="button" aria-pressed="false">Mute</button>
+        <button id="tv-power" type="button" aria-pressed="true">Turn off</button>
       </div>
+      <p class="fine"><span id="tv-vol">Volume 10 of 10</span> &middot; <a id="tv-link" href="#" target="_blank" rel="noopener">On the Archive</a></p>
     </section>
 
     <section id="sleeve" class="panel" hidden aria-label="The record in your hands">
@@ -75,6 +80,7 @@
       <div class="row transport">
         <button id="deck-start" type="button" class="primary" aria-pressed="false">Start</button>
         <button id="deck-arm" type="button">Drop the needle</button>
+        <button id="deck-sleeve" type="button">Put the sleeve on the shelf</button>
         <button id="deck-eject" type="button">Put it away</button>
       </div>
       <div class="row">
