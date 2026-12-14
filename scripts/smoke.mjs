@@ -90,7 +90,7 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   await page.click('#tv-mute'); await page.click('#tv-volup'); await page.click('#tv-volup');
   await page.click('#tv-power'); await page.waitForTimeout(300);
   check('turn off darkens the set', (await page.evaluate(() => !window.pit.tv.on && window.pit.tv.video.muted)) && (await page.textContent('#tv-vol')) === 'The set is off', null);
-  await page.click('#tv-power'); await page.waitForTimeout(1500);
+  await page.click('#tv-power'); await page.waitForTimeout(3500); // the seek back to the schedule decodes on a busy CPU here
   const on = await tv(page);
   check('turn on resumes the channel', on.ready >= 2 && !on.paused, on);
 
@@ -124,7 +124,7 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   const spin0 = d.spin;
   check('start plays the record', d.state === 'playing' && d.playing, d);
   check('tv ducks under music', (await page.evaluate(() => window.pit.tv.video.volume)) === 0.15, null);
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(2500); // software rendering draws a frame every ~1.7 s
   check('platter spins', (await deck(page)).spin < spin0 - 0.5, { spin0, now: (await deck(page)).spin });
   const from = await page.evaluate(() => window.pit.grooveOnScreen(0.14));
   const to = await page.evaluate(() => window.pit.grooveOnScreen(0.09));
@@ -164,6 +164,24 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   d = await deck(page);
   const home = await page.evaluate(() => window.pit.wall.slots[0].sleeve.parent === window.pit.wall.group);
   check('swapping records puts the first sleeve back', d.record === 'Superfly' && home, { d, home });
+  // Floor pads: from the front door, tap the fireplace pad and arrive there.
+  await page.click('[data-go="room"]'); await page.waitForTimeout(2500);
+  const pad = await page.evaluate(() => window.pit.padOnScreen('fire'));
+  await page.mouse.click(pad.x, pad.y); await page.waitForTimeout(2500);
+  check('tapping a floor pad walks there', await page.evaluate(() => window.pit.station) === 'fire', pad);
+  await shot(page, 'd8_fire');
+  await page.click('[data-go="window"]'); await page.waitForTimeout(3000);
+  await shot(page, 'd9_window');
+  const sky = await page.evaluate(() => performance.getEntriesByType('resource').some((r) => r.name.includes('/sky/milkyway_lo.jpg')));
+  check('the night sky loads for the window', sky, null);
+  await page.click('[data-go="lava"]'); await page.waitForTimeout(3000);
+  await shot(page, 'd10_lava');
+  check('lava lamp pad', await page.evaluate(() => window.pit.station) === 'lava', null);
+  // Drag to look: the view turns and the station stays.
+  const here = await page.evaluate(() => window.pit.station);
+  await page.mouse.move(640, 400); await page.mouse.down(); await page.mouse.move(760, 380, { steps: 4 }); await page.mouse.up();
+  await page.waitForTimeout(400);
+  check('dragging looks around without moving', await page.evaluate(() => window.pit.station) === here, null);
 });
 
 await run('no-cors video host', 'http://127.0.0.1:4173/?tapes=http://127.0.0.1:4174/&q=lo', { width: 1280, height: 800 }, async (page) => {
@@ -190,9 +208,12 @@ await run('phone', 'http://127.0.0.1:4173/?tapes=./fixtures/', { width: 390, hei
 await run('desktop, full quality', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=hi', { width: 1280, height: 800 }, async (page) => {
   const loaded = await page.evaluate(() => performance.getEntriesByType('resource').filter((r) => r.name.includes('/tex/')).length);
   check('full quality: texture sets load', loaded >= 25, loaded);
-  await page.click('#knock', { noWaitAfter: true });
+  // Clicked from the page: software rendering is too slow for the "stable element" wait.
+  await page.evaluate(() => document.getElementById('knock').click());
   await page.waitForTimeout(6000);
   await shot(page, 'h1_room_full');
+  const sky = await page.evaluate(() => performance.getEntriesByType('resource').some((r) => r.name.includes('/sky/milkyway_hi.jpg')));
+  check('full quality: the night sky loads', sky, null);
   await page.evaluate(() => window.pit.lookFrom([-0.6, 0.1, 0.9], [-2.2, -0.3, -1.6], true));
   await page.waitForTimeout(6000);
   await shot(page, 'h2_seat_full');

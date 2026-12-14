@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { artGlassTexture, rng, shagPile } from './textures';
+import { rng, shagPile } from './textures';
+import { artGlassPane } from './outside';
 import { woodBox, woodMat } from './woods';
 import { currentQuality, fabric, shadow, SHAG_SPAN, shagTextures, surface } from './materials';
 import { arcPiping, cappedLathe, seatCushionGeometry, tuftedBackGeometry } from './upholstery';
 import { Turntable } from '../turntable/turntable';
 import { RecordWall } from '../wall/record-wall';
-import { arcLamp, beams, coffeeTable, cushions, fireplace, hifiFurniture, lavaLamp, plants, stoneRim, type Decor } from './decor';
+import { arcLamp, beams, coffeeTable, cushions, fireplace, hifiFurniture, plants, stoneRim, type Decor, type Fire } from './decor';
+import { lavaLamp, type LavaLamp } from './lava';
 
 /**
  * The living room: floor with the sunken pit, wood-panel walls, the TV console,
@@ -21,7 +23,7 @@ export type Action =
   | { needle: true }
   | { start: true };
 
-export type StationName = 'room' | 'pit' | 'tv' | 'wall' | 'turntable';
+export type StationName = 'room' | 'pit' | 'tv' | 'wall' | 'turntable' | 'fire' | 'window' | 'lava';
 
 export interface Room {
   scene: THREE.Scene;
@@ -32,6 +34,8 @@ export interface Room {
   /** Where the playing record's sleeve stands, on the credenza. */
   nowPlaying: { position: THREE.Vector3; quaternion: THREE.Quaternion };
   decor: Decor[];
+  fire: Fire;
+  lava: LavaLamp;
 }
 
 const lam = (o: THREE.MeshLambertMaterialParameters) => new THREE.MeshLambertMaterial(o);
@@ -125,11 +129,11 @@ export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Ro
   const rugShape = new THREE.Shape(); roundRect(rugShape, 10.4, 8.6, 0.6);
   const rugHole = new THREE.Path(); rugHole.absarc(0, 0, 3.18, 0, Math.PI * 2, true); rugShape.holes.push(rugHole);
   // ShapeGeometry UVs are in metres; CircleGeometry's span its diameter.
-  const rug = shagPile(new THREE.ShapeGeometry(rugShape, 48), shagTextures('rug'), 1 / SHAG_SPAN, opts.pileLayers, 0.06, q.physical, 0xb5541f);
+  const rug = shagPile(new THREE.ShapeGeometry(rugShape, 48), shagTextures('rug'), 1 / SHAG_SPAN, opts.pileLayers, 0.085, q.physical, 0xb5541f);
   rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.004, 0.2); scene.add(rug);
 
   // The conversation pit: shag runs down into it.
-  const pitPile = shagPile(new THREE.CircleGeometry(3, 48), shagTextures('pit'), 6 / SHAG_SPAN, opts.pileLayers, 0.05, q.physical);
+  const pitPile = shagPile(new THREE.CircleGeometry(3, 48), shagTextures('pit'), 6 / SHAG_SPAN, opts.pileLayers, 0.07, q.physical);
   pitPile.rotation.x = -Math.PI / 2; pitPile.position.y = -0.7; scene.add(pitPile);
   const pitFloor = act(new THREE.Mesh(new THREE.CircleGeometry(3, 24), new THREE.MeshBasicMaterial({ visible: false })), { go: 'pit' }, clickables);
   pitFloor.rotation.x = -Math.PI / 2; pitFloor.position.y = -0.65; scene.add(pitFloor);
@@ -168,10 +172,27 @@ export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Ro
   const panelWall = (w: number, x: number, z: number, ry: number) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 3.2), woodMat('cypress', w, 3.2)); m.position.set(x, 1.6, z); m.rotation.y = ry; scene.add(m);
   };
-  panelWall(16, 0, -6, 0); panelWall(12, -8, 0, Math.PI / 2); panelWall(12, 8, 0, -Math.PI / 2); panelWall(16, 0, 6, Math.PI);
+  panelWall(16, 0, -6, 0); panelWall(12, -8, 0, Math.PI / 2); panelWall(16, 0, 6, Math.PI);
+  // The fireplace wall has two real window openings. Its local x is world z.
+  const WINDOWS = [-1.85, 3.05], WIN_W = 1.2, WIN_Y0 = 0.825, WIN_Y1 = 2.175;
+  {
+    const sh = new THREE.Shape(); sh.moveTo(-6, -1.6); sh.lineTo(6, -1.6); sh.lineTo(6, 1.6); sh.lineTo(-6, 1.6); sh.lineTo(-6, -1.6);
+    for (const z of WINDOWS) {
+      const h = new THREE.Path(); const x0 = z - WIN_W / 2, x1 = z + WIN_W / 2, y0 = WIN_Y0 - 1.6, y1 = WIN_Y1 - 1.6;
+      h.moveTo(x0, y0); h.lineTo(x0, y1); h.lineTo(x1, y1); h.lineTo(x1, y0); h.lineTo(x0, y0); sh.holes.push(h);
+    }
+    const geo = new THREE.ShapeGeometry(sh);
+    // Same UVs a 12 x 3.2 m plane would have, so the boards line up with the other walls.
+    const p = geo.attributes.position, uv = geo.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + 6) / 12, (p.getY(i) + 1.6) / 3.2);
+    const m = new THREE.Mesh(geo, woodMat('cypress', 12, 3.2)); m.position.set(8, 1.6, 0); m.rotation.y = -Math.PI / 2; scene.add(m);
+  }
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(16, 12), woodMat('cypress', 16, 12, 0x8a6a58)); ceil.rotation.x = Math.PI / 2; ceil.position.y = 3.2; scene.add(ceil);
   const trim = woodMat('walnut', 4, 0.1, 0x6a5040);
-  for (const [len, x, z, ry] of [[12, -7.98, 0, Math.PI / 2], [12, 7.98, 0, Math.PI / 2], [16, 0, 5.98, 0]] as const) {
+  // The dark band at door height; on the fireplace wall it stops at the window casings.
+  const bandRuns: [number, number, number, number][] = [[12, -7.98, 0, Math.PI / 2], [16, 0, 5.98, 0]];
+  for (const [z0, z1] of [[-6, -2.5], [-1.2, 2.4], [3.7, 6]]) bandRuns.push([z1 - z0, 7.98, (z0 + z1) / 2, Math.PI / 2]);
+  for (const [len, x, z, ry] of bandRuns) {
     const band = new THREE.Mesh(new THREE.BoxGeometry(len, 0.07, 0.04), trim); band.position.set(x, 2.1, z); band.rotation.y = ry; scene.add(band);
   }
   for (const [len, x, z, ry] of [[16, 0, -5.98, 0], [12, -7.98, 0, Math.PI / 2], [12, 7.98, 0, Math.PI / 2], [16, 0, 5.98, 0]] as const) {
@@ -179,12 +200,24 @@ export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Ro
   }
   const door = woodBox('teak', 1.0, 2.1, 0.05, 0xd06030); door.position.set(0, 1.05, 5.97); scene.add(door);
 
-  // Art glass windows either side of the fireplace, with the night outside.
-  for (const [z, seed] of [[-1.85, 5], [3.05, 6]] as const) {
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.35), new THREE.MeshBasicMaterial({ map: artGlassTexture(seed) }));
-    glass.position.set(7.965, 1.5, z); glass.rotation.y = -Math.PI / 2; scene.add(glass);
-    for (const [h, w, y, dz] of [[0.06, 1.36, 2.175, 0], [0.08, 1.36, 0.805, 0], [1.43, 0.06, 1.5, -0.63], [1.43, 0.06, 1.5, 0.63]] as const) {
-      const f = new THREE.Mesh(new THREE.BoxGeometry(0.07, h, w), trim); f.position.set(7.94, y, z + dz); scene.add(f);
+  // Art glass windows either side of the fireplace: leaded colour round the edge,
+  // clear glass in the middle, set in a deep reveal, with the night beyond.
+  const sillMat = woodMat('walnut', 1.4, 0.45, 0x6a5040);
+  for (const [i, z] of WINDOWS.entries()) {
+    const pane = artGlassPane(5 + i).color;
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(WIN_W, WIN_Y1 - WIN_Y0), new THREE.MeshStandardMaterial({
+      map: pane, transparent: true, depthWrite: false, roughness: 0.06, metalness: 0, emissive: 0xffffff, emissiveMap: pane, emissiveIntensity: 0.18,
+    }));
+    glass.position.set(8.1, (WIN_Y0 + WIN_Y1) / 2, z); glass.rotation.y = -Math.PI / 2; glass.renderOrder = 1; scene.add(glass);
+    // Reveal: jambs and head lining the opening through the wall, and a deep walnut sill.
+    for (const dz of [-WIN_W / 2 - 0.02, WIN_W / 2 + 0.02]) {
+      const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.26, WIN_Y1 - WIN_Y0, 0.04), trim); jamb.position.set(8.13, (WIN_Y0 + WIN_Y1) / 2, z + dz); scene.add(jamb);
+    }
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.04, WIN_W + 0.08), trim); head.position.set(8.13, WIN_Y1 + 0.02, z); scene.add(head);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.045, WIN_W + 0.26), sillMat); sill.position.set(8.02, WIN_Y0 - 0.022, z); scene.add(sill);
+    // Casing on the room side: sides and top (the sill is the bottom).
+    for (const [h, w, y, dz] of [[0.06, 1.36, WIN_Y1 + 0.03, 0], [1.4, 0.06, 1.5, -0.63], [1.4, 0.06, 1.5, 0.63]] as const) {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(0.07, h, w), trim); f.position.set(7.97, y, z + dz); scene.add(f);
     }
   }
   const moon = new THREE.PointLight(0x7f9cff, 2.5, 6, 1.6); moon.position.set(7.0, 1.6, 3.05); scene.add(moon);
@@ -274,17 +307,28 @@ export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Ro
     quaternion: lean,
   };
 
-  const decor = [fireplace(scene), lavaLamp(scene, new THREE.Vector3(3.55, 0, -3.1))];
+  const fire = fireplace(scene);
+  const lava = lavaLamp(scene, new THREE.Vector3(3.55, 0, -3.1));
+  const decor: Decor[] = [fire, lava];
   finish(scene);
 
-  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, power, screenSize }, wall, turntable, nowPlaying, decor };
+  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, power, screenSize }, wall, turntable, nowPlaying, decor, fire, lava };
 }
 
-/** Camera stations. phoneDrop aims lower on a portrait phone so the subject clears the panel. */
-export const STATIONS: Record<StationName, { pos: THREE.Vector3; look: THREE.Vector3; hint: string; phoneDrop?: number }> = {
-  room: { pos: new THREE.Vector3(-2.9, 2.45, 5.1), look: new THREE.Vector3(1.7, 0.45, -2.6), hint: 'The living room. Records on the back wall, the fire on the right, the TV behind you.' },
-  pit: { pos: new THREE.Vector3(1.9, 0.5, 1.0), look: new THREE.Vector3(-5.4, 0.85, 0), hint: 'In the pit, facing the TV. Tap the screen to change the channel.' },
-  tv: { pos: new THREE.Vector3(-3.35, 1.12, 0), look: new THREE.Vector3(-5.4, 0.92, 0), hint: 'A 1950s set. Tap the screen or the dial to change channel; the cream knob turns it on and off.' },
-  wall: { pos: new THREE.Vector3(0, 1.9, -3.45), look: new THREE.Vector3(0, 1.75, -6), hint: 'Tap a record to pull it off the wall.', phoneDrop: 0.25 },
-  turntable: { pos: new THREE.Vector3(0.92, 1.3, -4.88), look: new THREE.Vector3(0.92, 0.66, -5.68), hint: 'Drag the needle onto a track, then press Start.', phoneDrop: 0.42 },
+/**
+ * Camera stations. `pad` is the glowing spot on the floor that takes you there
+ * (its y sits on whatever is underfoot: concrete 0, rug pile 0.09, pit shag -0.63).
+ * phoneDrop aims lower on a portrait phone so the subject clears the panel.
+ */
+export interface Station { pos: THREE.Vector3; look: THREE.Vector3; pad: THREE.Vector3; label: string; hint: string; phoneDrop?: number }
+const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+export const STATIONS: Record<StationName, Station> = {
+  room: { pos: V3(-2.9, 2.45, 5.1), look: V3(1.7, 0.45, -2.6), pad: V3(-2.9, 0.005, 5.1), label: 'Front door', hint: 'The living room. Tap a glowing pad on the floor to walk there; drag to look around.' },
+  pit: { pos: V3(1.9, 0.5, 1.0), look: V3(-5.4, 0.85, 0), pad: V3(1.2, -0.625, 0.7), label: 'The pit', hint: 'In the pit, facing the TV. Tap the screen to change the channel.' },
+  tv: { pos: V3(-3.35, 1.12, 0), look: V3(-5.4, 0.92, 0), pad: V3(-3.45, 0.092, 0.0), label: 'TV', hint: 'A 1950s set. Tap the screen or the dial to change channel; the cream knob turns it on and off.' },
+  wall: { pos: V3(0, 1.9, -3.45), look: V3(0, 1.75, -6), pad: V3(0, 0.092, -3.55), label: 'Records', hint: 'Tap a record to pull it off the wall.', phoneDrop: 0.25 },
+  turntable: { pos: V3(0.92, 1.3, -4.88), look: V3(0.92, 0.66, -5.68), pad: V3(0.92, 0.005, -4.78), label: 'Turntable', hint: 'Drag the needle onto a track, then press Start.', phoneDrop: 0.42 },
+  fire: { pos: V3(5.45, 0.98, 0.6), look: V3(7.5, 0.68, 0.6), pad: V3(5.45, 0.005, 0.6), label: 'Fireplace', hint: 'By the fire. Drag to look around.' },
+  window: { pos: V3(6.6, 1.25, -1.85), look: V3(8.6, 1.98, -1.85), pad: V3(6.6, 0.005, -1.85), label: 'Window', hint: 'The night sky over the hills. Drag to look up at the stars.' },
+  lava: { pos: V3(3.02, 0.86, -2.58), look: V3(3.55, 0.8, -3.1), pad: V3(2.95, 0.092, -2.5), label: 'Lava lamp', hint: 'The lava lamp, up close. The wax rises as the bulb warms it.' },
 };

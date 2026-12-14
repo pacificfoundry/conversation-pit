@@ -71,11 +71,13 @@ def normal_map(height_mm, px_mm, strength=1.0):
 
 
 def save(name, img, size, quality=85):
-    """img: float [0,1], HxW (grey) or HxWx3. Writes name_hi.jpg and name_lo.jpg (half size)."""
+    """img: float [0,1], HxW (grey) or HxWx3. Writes name_hi.jpg and name_lo.jpg (half size).
+    size is the height; a wider image keeps its aspect."""
     a = (np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)
     im = Image.fromarray(a)
+    aspect = im.width // im.height
     for label, s in (('hi', size), ('lo', size // 2)):
-        out = im if s == im.width else im.resize((s, s), Image.LANCZOS)
+        out = im if s == im.height else im.resize((s * aspect, s), Image.LANCZOS)
         out.save(os.path.join(OUT, f'{name}_{label}.jpg'), quality=quality, subsampling=0 if quality >= 90 else 2)
 
 
@@ -86,30 +88,53 @@ def srgb(hexstr):
 # ---------------------------------------------------------------- wood
 
 def wood(name, size=2048, span_mm=1200, boards=6, ring_mm=4.0, early='#7a5232', late='#3a2212',
-         pores=1.0, streaks=0.0, knots=0, batten=None, seed=1, gloss=0.42):
+         pores=1.0, streaks=0.0, knots=0, batten=None, seed=1, gloss=0.42, length_mm=None, aspect=1):
     """Flat-sawn boards, glued up edge to edge, grain along x.
 
     Each board is a plane cut through a log at some distance from the pith; the
     growth rings it crosses make the grain, and a slow sway of the log along its
     length bends them into cathedral arches. batten=(width_mm, depth_mm) turns
     the glue lines into Wright's recessed board-and-batten joints.
+
+    length_mm cuts each course into boards of that length, butt-jointed at
+    staggered points, each board its own cut of the log (aspect makes the tile
+    that many times wider than tall, so a course holds several boards).
     """
-    H = W = size
+    H = size
+    W = size * aspect
     px = span_mm / size
     y, x = np.mgrid[0:H, 0:W].astype(F32)
     x_mm, y_mm = x * px, y * px
     bh = H / boards
-    b = np.minimum((y // bh).astype(np.int32), boards - 1)
-    yb = (y - b * bh) * px                     # mm across this board
+    course = np.minimum((y // bh).astype(np.int32), boards - 1)
+    yb = (y - course * bh) * px                 # mm across this board
     bw_mm = bh * px
+    if length_mm:
+        # Each course starts its boards at its own offset, so joints never line up.
+        nseg = int(round(W * px / length_mm))
+        off = hash01(course, seed + 40) * length_mm
+        along = (x_mm - off) % (W * px)
+        seg = np.minimum((along // length_mm).astype(np.int32), nseg - 1)
+        s_mm = along - seg * length_mm          # mm along this board from its end
+        b = course * nseg + seg
+        span_x = length_mm
+    else:
+        b = course
+        s_mm = x_mm
+        span_x = W * px
 
     # Per-board cut: distance of the face from the pith, where the pith projects
-    # across the board, and how the log sways along its length (periodic in x).
+    # across the board, and how the log sways along its length. Boards that butt
+    # end to end sway a fraction of a cycle, so their grain does not run on.
     d = 70 + 260 * hash01(b, seed) ** 1.5
     c = (hash01(b, seed + 1) * 1.6 - 0.3) * bw_mm
-    k = 1 + np.floor(hash01(b, seed + 2) * 1.6)
+    if length_mm:
+        k = 0.55 + hash01(b, seed + 2) * 1.1
+        c = c + (hash01(b, seed + 41) - 0.5) * 0.04 * s_mm   # rings drift across a long board
+    else:
+        k = 1 + np.floor(hash01(b, seed + 2) * 1.6)
     phase = hash01(b, seed + 3) * 6.283
-    th = 6.283 * k * x / W + phase
+    th = 6.283 * k * s_mm / span_x + phase
     # A lopsided sway (steep on one side) draws arches rather than closed eyes.
     sway = (10 + 26 * hash01(b, seed + 4)) * (np.sin(th) + 0.4 * np.sin(2 * th + 1.3))
     warp = 3.0 * spectral(H, W, 3.0, seed=seed + 5) + 0.9 * spectral(H, W, 2.2, ax=5.0, ay=1.0, seed=seed + 6, lo=6)
@@ -167,6 +192,13 @@ def wood(name, size=2048, span_mm=1200, boards=6, ring_mm=4.0, early='#7a5232', 
         glue = 1 - smoothstep(0.0, 0.35, edge)
         col *= (1 - 0.18 * glue)[..., None]
         hgt = hgt - 0.05 * glue
+    if length_mm:
+        # Butt joints: a tight seam with slightly eased ends, a shadow line in the light.
+        end = np.minimum(s_mm, length_mm - s_mm)
+        butt = 1 - smoothstep(0.2, 1.6, end)
+        col *= (1 - 0.55 * butt)[..., None]
+        hgt = hgt - 0.9 * butt
+        rough = rough + 0.15 * butt
 
     save(f'{name}_col', col, size)
     save(f'{name}_nrm', normal_map(hgt, px, 1.0), size, 90)
@@ -221,12 +253,15 @@ def shag(size=1024, span_mm=600, seed=80):
     rng = np.random.default_rng(seed)
     hgt = np.zeros((H, W), F32)
     sid = np.full((H, W), -1, np.int64)
-    n = 15000
+    tip = np.zeros((H, W), F32)                   # 0 at a tuft's root, 1 at its tip
+    n = 14000
     xs, ys = rng.uniform(0, W, n), rng.uniform(0, H, n)
     ang = rng.uniform(0, 2 * np.pi, n)
-    length = rng.uniform(7, 22, n) / px * 0.6     # tuft reach in pixels
-    rad = rng.uniform(2.4, 4.2, n) / px * 0.6     # yarn half-thickness in pixels
-    top = rng.uniform(0.55, 1.0, n)
+    # Long, loose tufts of uneven height: a deep shag, not a trimmed pile.
+    length = rng.uniform(12, 36, n) / px * 0.6    # tuft reach in pixels
+    rad = rng.uniform(2.6, 4.8, n) / px * 0.6     # yarn half-thickness in pixels
+    top = 0.32 + 0.68 * rng.uniform(0, 1, n) ** 0.7
+    ply = 4.6 / px * 0.6                          # pitch of the yarn's twist, in pixels
     for i in np.argsort(top):                     # draw short tufts first, tall ones over them
         L, r = length[i], rad[i]
         ext = int(L + r + 2)
@@ -236,7 +271,10 @@ def shag(size=1024, span_mm=600, seed=80):
         d = np.hypot(gx - t * dx, gy - t * dy)     # distance from its centre line
         cross = np.clip(1 - (d / r) ** 2, 0, 1) ** 0.5
         prof = 1 - 0.75 * (t / L) ** 1.3
-        h = top[i] * prof * cross
+        # Twisted plies: diagonal ridges along the yarn.
+        side = (gy * dx - gx * dy) / r
+        twist = 0.92 + 0.08 * np.cos(2 * np.pi * t / ply + 2.0 * side)
+        h = top[i] * prof * cross * twist
         yy = (np.arange(-ext, ext + 1) + int(ys[i])) % H
         xx = (np.arange(-ext, ext + 1) + int(xs[i])) % W
         cur = hgt[np.ix_(yy, xx)]
@@ -246,6 +284,9 @@ def shag(size=1024, span_mm=600, seed=80):
         cs = sid[np.ix_(yy, xx)]
         cs[win] = i
         sid[np.ix_(yy, xx)] = cs
+        ct = tip[np.ix_(yy, xx)]
+        ct[win] = (t / L)[win]
+        tip[np.ix_(yy, xx)] = ct
     base = np.clip(hgt, 0, 1)
     for name, tones, backing in (
         ('shag_rug', ['#b5541f', '#c9662a', '#9c4518', '#d9822f', '#a84a1a', '#e09040'], '#3a160a'),
@@ -253,7 +294,8 @@ def shag(size=1024, span_mm=600, seed=80):
     ):
         pal = np.array([srgb(c) for c in tones])
         pick = pal[(hash01(np.maximum(sid, 0), 7) * len(pal)).astype(np.int64)]
-        shade = (0.55 + 0.45 * base)[..., None]
+        # Deep in the pile is in shadow; tips are a touch lighter, worn and sun-faded.
+        shade = ((0.38 + 0.62 * base) * (1 + 0.16 * tip))[..., None]
         col = np.where((sid >= 0)[..., None], pick * shade, srgb(backing))
         col *= (1 + 0.06 * spectral(H, W, 0.5, seed=seed + 1, lo=200))[..., None]
         save(f'{name}_col', col, size)
@@ -361,7 +403,8 @@ if __name__ == '__main__':
         'walnut': lambda: wood('walnut', boards=6, ring_mm=5.5, early='#7a5536', late='#3b2415', pores=1.0, streaks=0.8, seed=8),
         'teak': lambda: wood('teak', boards=5, ring_mm=4.5, early='#a5733f', late='#6b4220', pores=0.8, streaks=0.4, seed=12, gloss=0.38),
         'mahogany': lambda: wood('mahogany', boards=5, ring_mm=2.6, early='#7a3a20', late='#4a1d0c', pores=0.9, seed=17, gloss=0.3),
-        'cypress': lambda: wood('cypress', size=2048, span_mm=2400, boards=8, ring_mm=5.0, early='#b98552', late='#7a4c26', pores=0.5, knots=5, batten=(22, 10), seed=3, gloss=0.55),
+        # Wall boards: 8 ft (2438 mm) lengths, two to a course in a 4.9 m x 2.4 m tile.
+        'cypress': lambda: wood('cypress', size=2048, span_mm=2438, boards=8, ring_mm=5.0, early='#b98552', late='#7a4c26', pores=0.5, knots=9, batten=(22, 10), seed=3, gloss=0.55, length_mm=2438, aspect=2),
         'corduroy': corduroy,
         'boucle': boucle,
         'ledgestone': ledgestone,

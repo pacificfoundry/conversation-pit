@@ -7,6 +7,9 @@ import { MusicController } from './ui/music-controller';
 import { completeSignInIfReturning } from './music/spotify-auth';
 import { Vinyl } from './vinyl';
 import { loadSurfaces, QUALITY_HIGH, QUALITY_PHONE, type Quality } from './scene/materials';
+import { buildPads } from './scene/pads';
+import { buildOutside } from './scene/outside';
+import { route } from './nav/path';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -48,6 +51,7 @@ async function main(): Promise<void> {
   await loadSurfaces(quality, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const room = buildRoom({ pileLayers: quality.pileLayers });
   room.scene.background = null; // keep the canvas clear so the CSS layer can show through
+  const outside = buildOutside(room.scene, quality.tex);
   // Bounce light: photograph the lit room once from head height over the pit and
   // use that as the environment, so varnish, brass and glass reflect the room itself
   // and shadows are filled with its warm light rather than flat grey.
@@ -65,6 +69,8 @@ async function main(): Promise<void> {
   pmrem.dispose();
   renderer.shadowMap.needsUpdate = true;
   $('stage').style.background = '#140c07';
+  // Floor pads go in after the room's reflections are captured, so they do not glow in the varnish.
+  const pads = buildPads(room.scene, STATIONS);
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 60);
 
   const resize = () => {
@@ -101,13 +107,50 @@ async function main(): Promise<void> {
     vinyl.station = name;
     const f = framed(name);
     goal.pos.copy(f.pos); goal.look.copy(f.look);
-    if (reducedMotion) { pos.copy(goal.pos); look.copy(goal.look); }
+    yaw = pitch = 0;
+    startWalk();
+    room.lava.focus(name === 'lava');
+    pads.show(name);
+    $('padlabel').hidden = true;
     hint(STATIONS[name].hint);
     document.querySelectorAll<HTMLButtonElement>('#nav button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.go === name)));
     $('tvbar').hidden = !(name === 'tv' || name === 'pit');
     if (name !== 'wall' && vinyl.inspecting) void vinyl.putBack(vinyl.inspecting);
     vinyl.renderPanel();
   };
+  // Walking: from where the camera is to the station, round the pit rather than over
+  // it, at eye height, looking where you are going and turning to the view at the end.
+  // Timed by the clock, not by frames, so a slow device walks no slower, just choppier.
+  let walk: { curve: THREE.CatmullRomCurve3; t0: number; dur: number; fromLook: THREE.Vector3 } | null = null;
+  const startWalk = () => {
+    walk = null;
+    if (reducedMotion || !$('door').hidden) { pos.copy(goal.pos); look.copy(goal.look); return; }
+    const pts = route({ x: pos.x, z: pos.z }, { x: goal.pos.x, z: goal.pos.z });
+    const path = pts.map((p, i) => i === 0 ? pos.clone() : i === pts.length - 1 ? goal.pos.clone() : new THREE.Vector3(p.x, Math.hypot(p.x, p.z) < 3 ? 0.9 : 1.6, p.z))
+      .filter((p, i, a) => i === 0 || p.distanceTo(a[i - 1]) > 0.05);
+    if (path.length < 2) return;
+    const curve = new THREE.CatmullRomCurve3(path, false, 'centripetal');
+    const length = curve.getLength();
+    if (length < 0.3) return; // a small shift: the usual easing does it
+    walk = { curve, t0: performance.now(), dur: THREE.MathUtils.clamp(length / 1.5, 0.9, 7) * 1000, fromLook: look.clone() };
+  };
+  const smooth = (a: number, b: number, x: number) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const tangent = new THREE.Vector3(), ahead = new THREE.Vector3();
+  const stepWalk = (now: number): boolean => {
+    if (!walk) return false;
+    const u = Math.min(1, (now - walk.t0) / walk.dur);
+    const e = smooth(0, 1, u);
+    walk.curve.getPointAt(e, pos);
+    walk.curve.getTangentAt(Math.min(e, 0.995), tangent); tangent.y = 0;
+    if (tangent.lengthSq() > 1e-6) tangent.normalize();
+    ahead.copy(pos).addScaledVector(tangent, 2.5); ahead.y = pos.y - 0.2;
+    look.copy(walk.fromLook).lerp(ahead, smooth(0, 0.25, u)).lerp(goal.look, smooth(0.55, 1, u));
+    if (u >= 1) { pos.copy(goal.pos); look.copy(goal.look); walk = null; }
+    return true;
+  };
+  // Drag to look around: an offset from the station's view, eased, cleared on the next move.
+  let yaw = 0, pitch = 0, yawNow = 0, pitchNow = 0;
+  const sph = new THREE.Spherical(), dir = new THREE.Vector3();
   const viewer = new THREE.Object3D();
   const view = () => {
     viewer.position.copy(goal.pos);
@@ -159,19 +202,45 @@ async function main(): Promise<void> {
     return ray.intersectObjects(list, false).find((h) => isShown(h.object));
   };
   const isShown = (o: THREE.Object3D | null): boolean => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
-  let downAt: { x: number; y: number } | null = null;
-  let dragging = false;
+  let downAt: { x: number; y: number; yaw: number; pitch: number } | null = null;
+  let dragging = false, looking = false;
+  const label = $('padlabel');
+  const tappable = () => [...room.clickables, ...pads.targets];
   canvas.addEventListener('pointerdown', (e) => {
-    downAt = { x: e.clientX, y: e.clientY };
+    downAt = { x: e.clientX, y: e.clientY, yaw, pitch };
+    looking = false;
     dragging = station === 'turntable' && turntable.state !== 'empty' && pick(e, [turntable.needleTarget])?.object === turntable.needleTarget;
     if (dragging) canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    const h = pick(e, [turntable.needleTarget]);
-    if (h) turntable.needleTo(h.point);
+    if (dragging) {
+      const h = pick(e, [turntable.needleTarget]);
+      if (h) turntable.needleTo(h.point);
+      return;
+    }
+    if (downAt && (e.buttons & 1 || e.pointerType === 'touch')) {
+      // Drag to look: the room follows the finger, as in a photo you can turn.
+      const dx = e.clientX - downAt.x, dy = e.clientY - downAt.y;
+      if (!looking && Math.hypot(dx, dy) > 8) { looking = true; canvas.setPointerCapture(e.pointerId); label.hidden = true; }
+      if (looking) {
+        const k = 2.6 / Math.max(innerWidth, innerHeight);
+        yaw = THREE.MathUtils.clamp(downAt.yaw + dx * k, -1.5, 1.5);
+        pitch = THREE.MathUtils.clamp(downAt.pitch + dy * k, -0.7, station === 'window' ? 1.05 : 0.7);
+      }
+      return;
+    }
+    if (e.pointerType !== 'mouse') return;
+    // Hover: name the pad under the pointer.
+    const h = pick(e, tappable());
+    const name = h?.object.userData.pad as StationName | undefined;
+    pads.hover(name ?? null);
+    canvas.style.cursor = h ? 'pointer' : '';
+    label.hidden = !name;
+    if (name) { label.textContent = STATIONS[name].label; label.style.left = `${e.clientX + 14}px`; label.style.top = `${e.clientY - 10}px`; }
   });
+  canvas.addEventListener('pointerleave', () => { pads.hover(null); label.hidden = true; });
   canvas.addEventListener('pointerup', (e) => {
+    if (looking) { looking = false; downAt = null; return; }
     if (dragging) {
       dragging = false;
       const h = pick(e, [turntable.needleTarget]);
@@ -180,7 +249,8 @@ async function main(): Promise<void> {
       return;
     }
     if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) return;
-    const hit = pick(e, room.clickables);
+    downAt = null;
+    const hit = pick(e, tappable());
     if (hit) act(hit.object.userData.action as Action, hit.point);
   });
   const act = (a: Action, point: THREE.Vector3) => {
@@ -202,7 +272,7 @@ async function main(): Promise<void> {
   };
   addEventListener('keydown', (e) => {
     if ((e.target as HTMLElement).closest('input')) return;
-    const keys: Record<string, StationName> = { '1': 'room', '2': 'pit', '3': 'tv', '4': 'wall', '5': 'turntable' };
+    const keys: Record<string, StationName> = { '1': 'room', '2': 'pit', '3': 'tv', '4': 'wall', '5': 'turntable', '6': 'fire', '7': 'window', '8': 'lava' };
     if (keys[e.key]) go(keys[e.key]);
     if (e.key === 'c' || e.key === 'C') { tv.nextChannel(); renderTv(); }
     if (e.key === '+' || e.key === '=') { tv.changeVolume(0.1); renderTv(); }
@@ -217,6 +287,7 @@ async function main(): Promise<void> {
   knock.disabled = false; knock.textContent = 'Knock';
   knock.addEventListener('click', () => {
     tv.unlock();
+    room.fire.unlock();
     void music.unlock();
     $('door').classList.add('open');
     $('hud').hidden = false;
@@ -242,8 +313,14 @@ async function main(): Promise<void> {
         else slow.cuts = 2;
       }
     }
-    pos.lerp(goal.pos, 0.06); look.lerp(goal.look, 0.06);
-    camera.position.copy(pos); camera.lookAt(tmp.copy(look));
+    if (!stepWalk(performance.now())) { pos.lerp(goal.pos, 0.06); look.lerp(goal.look, 0.06); }
+    yawNow += (yaw - yawNow) * (reducedMotion ? 1 : 0.25); pitchNow += (pitch - pitchNow) * (reducedMotion ? 1 : 0.25);
+    camera.position.copy(pos);
+    sph.setFromVector3(dir.copy(look).sub(pos));
+    sph.theta += yawNow; sph.phi = THREE.MathUtils.clamp(sph.phi - pitchNow, 0.15, Math.PI - 0.15);
+    camera.lookAt(tmp.copy(pos).add(dir.setFromSpherical(sph)));
+    pads.tick(t / 1000);
+    outside.tick(camera);
     tv.tick();
     vinyl.tick();
     turntable.tick(dt, reducedMotion);
@@ -263,9 +340,13 @@ async function main(): Promise<void> {
     /** A point on the record over track i's grooves, on screen. */
     grooveOnScreen: (frac: number) => screenOf(turntable.group.localToWorld(new THREE.Vector3(frac, 0.072, 0.0))),
     startOnScreen: () => screenOf(turntable.startButton),
+    /** A floor pad's centre, on screen. */
+    padOnScreen: (n: StationName) => screenOf(STATIONS[n].pad),
+    lava: room.lava, fire: room.fire,
     /** Point the camera anywhere (for screenshots). */
     lookFrom: (p: [number, number, number], l: [number, number, number], snap = false) => {
       goal.pos.set(...p); goal.look.set(...l);
+      walk = null; yaw = pitch = yawNow = pitchNow = 0;
       if (snap) { pos.copy(goal.pos); look.copy(goal.look); }
     },
   };

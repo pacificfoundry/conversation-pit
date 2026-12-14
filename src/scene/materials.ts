@@ -24,18 +24,20 @@ export interface Quality {
   pileLayers: number;
 }
 
-export const QUALITY_HIGH: Quality = { tex: 'hi', physical: true, shadowSize: 2048, extraShadows: true, pileLayers: 12 };
-export const QUALITY_PHONE: Quality = { tex: 'lo', physical: false, shadowSize: 1024, extraShadows: false, pileLayers: 7 };
+export const QUALITY_HIGH: Quality = { tex: 'hi', physical: true, shadowSize: 2048, extraShadows: true, pileLayers: 15 };
+export const QUALITY_PHONE: Quality = { tex: 'lo', physical: false, shadowSize: 1024, extraShadows: false, pileLayers: 9 };
 
 export type SurfaceName = 'walnut' | 'teak' | 'mahogany' | 'cypress' | 'corduroy' | 'boucle' | 'ledgestone' | 'concrete';
 type MapKind = 'col' | 'nrm' | 'rgh';
 
 /** Maps baked for each surface, and the patch of real surface (metres) one tile covers. */
-const SETS: Record<SurfaceName, { maps: MapKind[]; span: number; big?: boolean }> = {
+/** span: metres the tile covers top to bottom; wide: how many times wider it is than tall. */
+const SETS: Record<SurfaceName, { maps: MapKind[]; span: number; wide?: number; big?: boolean }> = {
   walnut: { maps: ['col', 'nrm', 'rgh'], span: 1.2, big: true },
   teak: { maps: ['col', 'nrm', 'rgh'], span: 1.2 },
   mahogany: { maps: ['col', 'nrm', 'rgh'], span: 1.2 },
-  cypress: { maps: ['col', 'nrm', 'rgh'], span: 2.4, big: true },
+  // Two 8 ft boards per course: the tile is 4.88 m wide and 2.44 m tall.
+  cypress: { maps: ['col', 'nrm', 'rgh'], span: 2.438, wide: 2, big: true },
   corduroy: { maps: ['col', 'nrm'], span: 0.1 },
   boucle: { maps: ['col', 'nrm'], span: 0.12 },
   ledgestone: { maps: ['col', 'nrm', 'rgh'], span: 1.2, big: true },
@@ -100,9 +102,9 @@ function tile(name: SurfaceName, kind: MapKind, w: number, h: number, rotate: bo
   const src = maps.get(`${name}_${kind}`);
   if (!src) return null;
   const t = src.clone();
-  const span = SETS[name].span;
+  const span = SETS[name].span, wide = SETS[name].wide ?? 1;
   const [u, v] = rotate ? [h, w] : [w, h];
-  t.repeat.set(Math.max(u, 0.02) / span, Math.max(v, 0.02) / span);
+  t.repeat.set(Math.max(u, 0.02) / (span * wide), Math.max(v, 0.02) / span);
   t.offset.copy(offset);
   if (rotate) { t.center.set(0.5, 0.5); t.rotation = Math.PI / 2; }
   t.needsUpdate = true;

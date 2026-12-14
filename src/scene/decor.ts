@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { MarchingCubes } from 'three/examples/jsm/objects/MarchingCubes.js';
 import { woodBox, woodMat } from './woods';
 import { currentQuality, fabric, shadow, surface } from './materials';
 import { pillowGeometry } from './upholstery';
@@ -25,6 +24,8 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => 
 }
 
 export interface Decor { tick(t: number, dt: number): void }
+/** The fire also needs a tap to start its footage on phones that hold back video. */
+export interface Fire extends Decor { unlock(): void; readonly footage: boolean }
 
 /** Corduroy in one colour, with piping a shade darker. */
 const cushionMats = new Map<number, THREE.Material[]>();
@@ -127,7 +128,7 @@ export function hifiFurniture(scene: THREE.Scene): void {
 }
 
 /** Stone fireplace on the right wall with a live fire and a sunburst mirror. */
-export function fireplace(scene: THREE.Scene): Decor {
+export function fireplace(scene: THREE.Scene): Fire {
   const g = new THREE.Group(); g.position.set(7.68, 0, 0.6); g.rotation.y = -Math.PI / 2; scene.add(g);
   // Ledgestone laid in long horizontal courses, as on Wright's hearths.
   // The chimney breast is built round the firebox opening (1.2 x 0.8 m), its stone
@@ -169,6 +170,38 @@ export function fireplace(scene: THREE.Scene): Decor {
   if (currentQuality().extraShadows) shadow(fire, 512, 0.1, 4);
   const halo = glow(0xff7a2a, 1.6, 0.35); halo.position.set(0, 0.7, 0.45); g.add(halo);
   const inner = new THREE.PointLight(0xff7a2a, 1.6, 1.3, 1.6); inner.position.set(0, 0.55, 0.12); g.add(inner);
+  // Real fire: licensed footage of burning logs, looped, laid in the firebox with
+  // additive blending so its black drops away and only the flames show. Until it
+  // plays (or if it cannot), the animated flames above stand in.
+  const video = document.createElement('video');
+  video.muted = true; video.loop = true; video.playsInline = true; video.preload = 'auto';
+  video.setAttribute('playsinline', ''); video.crossOrigin = 'anonymous';
+  video.src = new URL('media/fire.mp4', document.baseURI).href;
+  const footageTex = new THREE.VideoTexture(video); footageTex.colorSpace = THREE.SRGBColorSpace;
+  const footage = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 0.74), new THREE.MeshBasicMaterial({ map: footageTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  footage.position.set(0, 0.68, -0.02); footage.visible = false; footage.raycast = () => {}; footage.renderOrder = 2;
+  g.add(footage);
+  let live = false;
+  video.addEventListener('playing', () => { live = true; footage.visible = true; for (const f of flames) f.sp.visible = false; });
+  video.addEventListener('error', () => { live = false; footage.visible = false; for (const f of flames) f.sp.visible = true; });
+  const tryPlay = () => { if (video.paused && !video.error) video.play().catch(() => {}); };
+  tryPlay();
+  // The room's firelight follows the footage: sample its brightness a few times a second.
+  const probe = document.createElement('canvas'); probe.width = 8; probe.height = 6;
+  const pctx = probe.getContext('2d', { willReadFrequently: true });
+  let level = 1, mean = 0, probeAt = 0;
+  const sample = (t: number) => {
+    if (!pctx || t - probeAt < 0.08 || video.readyState < 2) return;
+    probeAt = t;
+    try {
+      pctx.drawImage(video, 0, 0, 8, 6);
+      const d = pctx.getImageData(0, 0, 8, 6).data;
+      let sum = 0; for (let i = 0; i < d.length; i += 4) sum += d[i] * 0.5 + d[i + 1] * 0.4 + d[i + 2] * 0.1;
+      const lum = sum / (d.length / 4) / 255;
+      mean = mean ? mean * 0.995 + lum * 0.005 : lum;
+      level = THREE.MathUtils.clamp(lum / Math.max(0.02, mean), 0.6, 1.5);
+    } catch { /* a cross-origin source would refuse to be read; keep the last level */ }
+  };
   // Sunburst mirror.
   const sun = new THREE.Group(); sun.position.set(0, 2.25, 0.32); g.add(sun);
   const brass = std({ color: 0xc9a24a, metalness: 0.8, roughness: 0.35 });
@@ -180,7 +213,17 @@ export function fireplace(scene: THREE.Scene): Decor {
   const mirror = new THREE.Mesh(new THREE.CircleGeometry(0.2, 40), std({ color: 0xe8e0d0, metalness: 1, roughness: 0.14 })); mirror.position.z = 0.006; sun.add(mirror);
   const frame = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.015, 8, 40), brass); sun.add(frame);
   return {
+    get footage() { return live; },
+    unlock: tryPlay,
     tick(t) {
+      if (live) {
+        sample(t);
+        const lv = level;
+        fire.intensity += (5.2 * lv - fire.intensity) * 0.35;
+        inner.intensity = 1.5 * lv;
+        halo.material.opacity = 0.28 + 0.06 * lv;
+        return;
+      }
       for (const f of flames) {
         const c = (t * f.rate + f.phase) % 1; // 0: born at the logs, 1: gone
         f.sp.position.set(f.x + 0.02 * Math.sin(t * 5 + f.phase * 9), 0.46 + c * 0.22, f.z);
@@ -211,46 +254,6 @@ export function arcLamp(scene: THREE.Scene): void {
   const light = new THREE.SpotLight(0xffd59a, 16, 0, 1.15, 0.75, 1.4); light.position.set(-1.3, 2.28, -0.76); light.target.position.set(-1.1, -0.7, -0.5); scene.add(light, light.target);
   if (currentQuality().extraShadows) shadow(light, 1024, 0.1, 6);
   const halo = glow(0xffd9a0, 0.9, 0.45); halo.position.set(-1.3, 2.25, -0.76); scene.add(halo);
-}
-
-/** A lava lamp on a side table: amber liquid, red wax that rises and falls. */
-export function lavaLamp(scene: THREE.Scene, at: THREE.Vector3): Decor {
-  const g = new THREE.Group(); g.position.copy(at); scene.add(g);
-  const table = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.5, 32), woodMat('walnut', 1.6, 0.5));
-  table.position.y = 0.25; g.add(table);
-  const gold = std({ color: 0xc9a24a, metalness: 0.85, roughness: 0.3 });
-  const V = (x: number, y: number) => new THREE.Vector2(x, y);
-  const base = new THREE.Mesh(new THREE.LatheGeometry([V(0, 0), V(0.085, 0), V(0.05, 0.14), V(0, 0.14)], 32), gold);
-  base.position.y = 0.5; g.add(base);
-  const glassProfile = [V(0.05, 0), V(0.072, 0.1), V(0.06, 0.24), V(0.035, 0.34)];
-  const glass = new THREE.Mesh(new THREE.LatheGeometry(glassProfile, 32), new THREE.MeshPhysicalMaterial({ color: 0xffb347, transparent: true, opacity: 0.35, roughness: 0.05, emissive: 0xff8c1a, emissiveIntensity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
-  glass.position.y = 0.64; g.add(glass);
-  const cap = new THREE.Mesh(new THREE.LatheGeometry([V(0.035, 0), V(0.028, 0.07), V(0, 0.075)], 24), gold);
-  cap.position.y = 0.98; g.add(cap);
-  const wax = new MarchingCubes(28, new THREE.MeshStandardMaterial({ color: 0xff3a1a, emissive: 0xff2a00, emissiveIntensity: 0.9, roughness: 0.4 }), false, false, 20000);
-  wax.isolation = 30;
-  wax.scale.set(0.065, 0.16, 0.065);
-  wax.position.y = 0.64 + 0.16; g.add(wax);
-  const light = new THREE.PointLight(0xff6a20, 2.2, 2.5, 1.6); light.position.y = 0.8; g.add(light);
-  const halo = glow(0xff6a20, 0.55, 0.4); halo.position.y = 0.8; g.add(halo);
-  // Wax blobs: each rises and sinks on its own slow cycle; strength sets its size.
-  const blobs = [0, 1, 2, 3, 4].map((i) => ({ phase: i * 1.7, speed: 0.05 + i * 0.013, x: 0.44 + (i % 3) * 0.06, z: 0.46 + ((i * 7) % 3) * 0.04, k: 0.7 + (i % 3) * 0.25 }));
-  let acc = 0;
-  return {
-    tick(t, dt) {
-      acc += dt;
-      if (acc < 1 / 24) return; // the wax moves slowly; 24 updates a second is plenty
-      acc = 0;
-      wax.reset();
-      for (const b of blobs) {
-        const y = 0.48 + 0.36 * Math.sin(t * b.speed * Math.PI * 2 + b.phase);
-        wax.addBall(b.x + 0.03 * Math.sin(t * 0.3 + b.phase), y, b.z, b.k, 12);
-      }
-      wax.addBall(0.5, 0.04, 0.5, 1.1, 12); // the pool of wax at the bottom
-      wax.update();
-      light.intensity = 2 + 0.3 * Math.sin(t * 0.7);
-    },
-  };
 }
 
 /** A potted plant and a hanging macramé planter. */

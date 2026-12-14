@@ -47,7 +47,7 @@ export function shagPile(geo: THREE.BufferGeometry, maps: { color: THREE.Texture
   group.add(base);
   for (let i = 1; i <= layers; i++) {
     const f = i / layers;
-    const lean = 0.0012 * i; // a slight common lean; the tufts' own flop is in the height map
+    const lean = 0.0006 * i; // a slight common lean; the tufts' own flop is in the height map
     const color = maps.color.clone(); color.offset.set(lean, lean * 0.6);
     const alpha = maps.height.clone(); alpha.offset.copy(color.offset);
     const shade = 0.42 + 0.58 * f;

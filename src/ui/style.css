@@ -60,6 +60,14 @@ button, input { font: inherit; }
   padding: 8px 12px; border-radius: 999px; cursor: pointer; min-height: 40px;
 }
 #nav button[aria-current="true"] { background: var(--amber); color: var(--ink); border-color: var(--amber); }
+/* The pads on the floor are the main way round; the button row is a quiet backup. */
+#nav { opacity: .55; transition: opacity .2s; }
+#nav:hover, #nav:focus-within { opacity: 1; }
+#nav button { padding: 5px 10px; min-height: 32px; font-size: 13px; }
+#padlabel {
+  position: fixed; pointer-events: none; z-index: 5; padding: 3px 9px; border-radius: 999px;
+  background: rgba(20,12,7,.85); color: var(--cream); font-size: 13px; border: 1px solid #5e381f;
+}
 button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 
 .panel {
@@ -103,7 +111,8 @@ details#source summary { cursor: pointer; color: var(--cream); opacity: .85; mar
 button.link { background: none; border: 0; padding: 6px 0; color: var(--amber); text-decoration: underline; min-height: 0; }
 
 @media (max-width: 560px) {
-  #nav button { padding: 8px 9px; font-size: 13px; }
+  #nav { max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; opacity: .8; }
+  #nav button { padding: 6px 9px; font-size: 13px; flex: none; }
   .panel { left: 12px; right: 12px; width: auto; bottom: 70px; max-height: 46vh; }
   #tracks { max-height: 18vh; }
   .panel h2 { font-size: 18px; }
