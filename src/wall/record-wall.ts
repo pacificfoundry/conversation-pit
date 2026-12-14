@@ -24,7 +24,6 @@ export interface Slot {
   home: { position: THREE.Vector3; quaternion: THREE.Quaternion };
 }
 
-const walnut = woodMat('walnut', 3.2, 0.1);
 const edgeMat = new THREE.MeshLambertMaterial({ color: 0xd9ccb0 });
 
 /** A small engraved brass plate for the front of a ledge, sized to its text. */
@@ -53,6 +52,7 @@ export class RecordWall {
   readonly slots: Slot[] = [];
 
   constructor(clickables: THREE.Object3D[]) {
+    const walnut = woodMat('walnut', 3.2, 0.1);
     const x0 = -((SLOTS_PER_ROW - 1) * COL_STEP) / 2;
     ROW_Y.forEach((y, row) => {
       const ledgeY = y - SLEEVE / 2 - 0.012;

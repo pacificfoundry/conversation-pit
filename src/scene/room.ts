@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { artGlassTexture, concreteTexture, rng, shagMaps, shagPile } from './textures';
-import { wood, woodBox } from './woods';
+import { artGlassTexture, rng, shagPile } from './textures';
+import { woodBox, woodMat } from './woods';
+import { currentQuality, fabric, shadow, SHAG_SPAN, shagTextures, surface } from './materials';
+import { arcPiping, cappedLathe, seatCushionGeometry, tuftedBackGeometry } from './upholstery';
 import { Turntable } from '../turntable/turntable';
 import { RecordWall } from '../wall/record-wall';
 import { arcLamp, beams, coffeeTable, cushions, fireplace, hifiFurniture, lavaLamp, plants, stoneRim, type Decor } from './decor';
@@ -53,6 +55,43 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D,
   return t;
 }
 
+const roughFromShine = (s: number) => THREE.MathUtils.clamp(1 - Math.min(s, 100) / 125, 0.15, 0.95);
+
+/**
+ * Last pass over the room: any plain Lambert or Phong material left becomes a
+ * physically based one (so everything answers the same light), and solid things
+ * cast shadows. The shag pile keeps its cheaper material: it is many layers deep.
+ */
+function finish(scene: THREE.Scene): void {
+  const swapped = new Map<THREE.Material, THREE.Material>();
+  const upgrade = (m: THREE.Material): THREE.Material => {
+    if (swapped.has(m)) return swapped.get(m)!;
+    let out = m;
+    if (m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshPhongMaterial) {
+      const phongish = m instanceof THREE.MeshPhongMaterial;
+      out = new THREE.MeshStandardMaterial({
+        color: m.color, map: m.map, emissive: m.emissive, emissiveMap: m.emissiveMap,
+        bumpMap: m.bumpMap, bumpScale: m.bumpScale,
+        roughness: phongish ? roughFromShine((m as THREE.MeshPhongMaterial).shininess) : 0.88,
+        metalness: 0, side: m.side, transparent: m.transparent, opacity: m.opacity,
+      });
+    }
+    swapped.set(m, out);
+    return out;
+  };
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.userData.pile) { mesh.receiveShadow = currentQuality().physical; return; } // phones: too many layers to shade
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(upgrade) : upgrade(mesh.material);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const solid = mats.every((m) => !m.transparent && !(m instanceof THREE.MeshBasicMaterial));
+    const flat = mesh.geometry instanceof THREE.PlaneGeometry || mesh.geometry instanceof THREE.ShapeGeometry;
+    mesh.receiveShadow = solid;
+    mesh.castShadow = solid && !flat && !mesh.userData.noShadow;
+  });
+}
+
 function act<T extends THREE.Object3D>(o: T, a: Action, list: THREE.Object3D[]): T {
   o.userData.action = a;
   list.push(o);
@@ -64,41 +103,62 @@ export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Ro
   scene.background = new THREE.Color(0x140c07);
   const clickables: THREE.Object3D[] = [];
 
-  scene.add(new THREE.AmbientLight(0xffe2b8, 0.8));
-  scene.add(new THREE.HemisphereLight(0xffd9a0, 0x3a1a0a, 0.7));
-  const key = new THREE.PointLight(0xffc070, 24, 18, 1.6); key.position.set(0, 2.8, 0.5); scene.add(key);
-  const wallWash = new THREE.SpotLight(0xffe0b0, 14, 7, 0.75, 0.6, 1.2); wallWash.position.set(0, 2.95, -3.6); wallWash.target.position.set(0, 1.6, -6); scene.add(wallWash, wallWash.target);
+  // Light: a recessed ceiling light over the pit and a wash on the record wall,
+  // both casting soft shadows; the rest is bounce light, which comes from an
+  // environment map of the room itself (see main.ts).
+  const q = currentQuality();
+  scene.add(new THREE.AmbientLight(0xffe2b8, 0.12));
+  scene.add(new THREE.HemisphereLight(0xffd9a0, 0x3a1a0a, 0.22));
+  const key = new THREE.SpotLight(0xffc98a, 46, 0, 1.0, 0.85, 1.5); key.position.set(0, 3.12, 0.4); key.target.position.set(0, -0.7, 0); scene.add(key, key.target);
+  shadow(key, q.shadowSize, 0.4, 8);
+  const fill = new THREE.PointLight(0xffc070, 6, 14, 1.6); fill.position.set(0, 2.6, 2.5); scene.add(fill);
+  const wallWash = new THREE.SpotLight(0xffe0b0, 16, 8, 0.75, 0.6, 1.2); wallWash.position.set(0, 2.95, -3.6); wallWash.target.position.set(0, 1.6, -6); scene.add(wallWash, wallWash.target);
+  shadow(wallWash, q.shadowSize / 2, 0.5, 8);
 
   // Floor: Wright's Cherokee red concrete, with a deep shag rug around the pit.
   const fsh = new THREE.Shape();
   fsh.moveTo(-8, -6); fsh.lineTo(8, -6); fsh.lineTo(8, 6); fsh.lineTo(-8, 6); fsh.lineTo(-8, -6);
   const hole = new THREE.Path(); hole.absarc(0, 0, 3, 0, Math.PI * 2, true); fsh.holes.push(hole);
-  const concrete = concreteTexture(); concrete.repeat.set(1 / 1.2, 1 / 1.2);
-  const floor = new THREE.Mesh(new THREE.ShapeGeometry(fsh, 48), phong({ map: concrete, shininess: 35, specular: 0x302018 }));
+  // ShapeGeometry UVs are the shape's own coordinates (metres), so one tile = 1 m here.
+  const floor = new THREE.Mesh(new THREE.ShapeGeometry(fsh, 48), surface('concrete', 1, 1, { clearcoat: 0.5, clearcoatRoughness: 0.35 }));
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
   const rugShape = new THREE.Shape(); roundRect(rugShape, 10.4, 8.6, 0.6);
   const rugHole = new THREE.Path(); rugHole.absarc(0, 0, 3.18, 0, Math.PI * 2, true); rugShape.holes.push(rugHole);
-  const rug = shagPile(new THREE.ShapeGeometry(rugShape, 48), shagMaps(['#8a3a15', '#b5541f', '#c9662a', '#9c4518', '#d9822f'], 7), 1 / 0.9, opts.pileLayers, 0.06);
+  // ShapeGeometry UVs are in metres; CircleGeometry's span its diameter.
+  const rug = shagPile(new THREE.ShapeGeometry(rugShape, 48), shagTextures('rug'), 1 / SHAG_SPAN, opts.pileLayers, 0.06, q.physical, 0xb5541f);
   rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.004, 0.2); scene.add(rug);
 
   // The conversation pit: shag runs down into it.
-  const pitMaps = shagMaps(['#6e2a0e', '#8a3a15', '#7a3010', '#a2461b', '#5e220a'], 11);
-  const pitPile = shagPile(new THREE.CircleGeometry(3, 48), pitMaps, 1 / 0.9, opts.pileLayers, 0.05);
+  const pitPile = shagPile(new THREE.CircleGeometry(3, 48), shagTextures('pit'), 6 / SHAG_SPAN, opts.pileLayers, 0.05, q.physical);
   pitPile.rotation.x = -Math.PI / 2; pitPile.position.y = -0.7; scene.add(pitPile);
   const pitFloor = act(new THREE.Mesh(new THREE.CircleGeometry(3, 24), new THREE.MeshBasicMaterial({ visible: false })), { go: 'pit' }, clickables);
   pitFloor.rotation.x = -Math.PI / 2; pitFloor.position.y = -0.65; scene.add(pitFloor);
-  const pitWallTex = pitMaps.color.clone(); pitWallTex.repeat.set(20, 0.8); pitWallTex.needsUpdate = true;
-  const pitWall = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 0.7, 64, 1, true), lam({ map: pitWallTex, color: 0x9a9a9a, side: THREE.BackSide }));
+  const pitWall = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 0.7, 64, 1, true), fabric('boucle', 0x4a2412, Math.PI * 6, 0.7, false));
+  pitWall.material.side = THREE.BackSide;
   pitWall.position.y = -0.35; scene.add(pitWall);
+  // The seat: cognac boucle cushions on an upholstered plinth, and a channel-tufted
+  // back with a rolled top, all the way round but for the way in.
   const gap = 0.75, V = (x: number, y: number) => new THREE.Vector2(x, y);
-  const seat = act(new THREE.Mesh(
-    new THREE.LatheGeometry([V(2.15, -0.7), V(2.98, -0.7), V(2.98, -0.25), V(2.15, -0.25), V(2.15, -0.7)], 64, gap / 2, Math.PI * 2 - gap),
-    lam({ color: 0x6b3a1c, side: THREE.DoubleSide })), { go: 'pit' }, clickables);
-  scene.add(seat);
-  scene.add(new THREE.Mesh(
-    new THREE.LatheGeometry([V(2.72, -0.25), V(2.98, -0.25), V(2.98, 0.14), V(2.72, 0.14), V(2.72, -0.25)], 64, gap / 2, Math.PI * 2 - gap),
-    lam({ color: 0x5a2f16, side: THREE.DoubleSide })));
-  const step = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.35, 0.5), lam({ color: 0x9c4518 })); step.position.set(0, -0.525, 2.72); scene.add(step);
+  const span = Math.PI * 2 - gap;
+  const cognac = 0x7a3a1a;
+  const plinth = new THREE.Mesh(
+    cappedLathe([V(2.98, -0.7), V(2.12, -0.7), V(2.12, -0.43), V(2.98, -0.43), V(2.98, -0.7)].reverse(), 96, gap / 2, span),
+    fabric('boucle', 0x4a2412, span * 2.5, 0.6));
+  scene.add(plinth);
+  const back = new THREE.Mesh(tuftedBackGeometry(2.74, 2.99, -0.43, 0.16, gap / 2, span), fabric('boucle', cognac, span * 2.85, 0.75));
+  scene.add(back);
+  const seats = 9, seatGap = 0.006, seatLen = (span - seatGap * (seats - 1)) / seats;
+  const seatMat = fabric('boucle', cognac, seatLen * 2.45, 0.7);
+  const welt = fabric('boucle', 0x5a2a12, 0.05, 2, true);
+  for (let i = 0; i < seats; i++) {
+    const a0 = gap / 2 + i * (seatLen + seatGap);
+    const c = act(new THREE.Mesh(seatCushionGeometry(2.13, 2.745, -0.43, -0.27, a0, seatLen), seatMat), { go: 'pit' }, clickables);
+    scene.add(c);
+    // Piping along the cushion's front edges, top and bottom.
+    for (const y of [-0.283, -0.417]) scene.add(new THREE.Mesh(arcPiping(2.143, y, a0 + 0.004, seatLen - 0.008), welt));
+  }
+  scene.add(new THREE.Mesh(arcPiping(2.83, 0.16, gap / 2, span, 0.008), welt));
+  const step = new THREE.Mesh(new RoundedBoxGeometry(1.4, 0.35, 0.5, 3, 0.03), fabric('boucle', 0x4a2412, 1.4, 0.5)); step.position.set(0, -0.525, 2.72); scene.add(step);
   cushions(scene, gap);
   stoneRim(scene, 3);
   coffeeTable(scene, -0.7);
@@ -106,13 +166,11 @@ export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Ro
   // Walls: horizontal cypress board-and-batten, a dark band at door height and a
   // baseboard, wood ceiling. Wright ran the lines of a room horizontally to keep it low.
   const panelWall = (w: number, x: number, z: number, ry: number) => {
-    const t = wood('cypress').clone(); t.repeat.set(w / 4, 3); t.needsUpdate = true;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 3.2), lam({ map: t })); m.position.set(x, 1.6, z); m.rotation.y = ry; scene.add(m);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 3.2), woodMat('cypress', w, 3.2)); m.position.set(x, 1.6, z); m.rotation.y = ry; scene.add(m);
   };
   panelWall(16, 0, -6, 0); panelWall(12, -8, 0, Math.PI / 2); panelWall(12, 8, 0, -Math.PI / 2); panelWall(16, 0, 6, Math.PI);
-  const ceilTex = wood('cypress').clone(); ceilTex.repeat.set(4, 6); ceilTex.needsUpdate = true;
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(16, 12), lam({ map: ceilTex, color: 0x6a5040 })); ceil.rotation.x = Math.PI / 2; ceil.position.y = 3.2; scene.add(ceil);
-  const trim = lam({ color: 0x3a2112 });
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(16, 12), woodMat('cypress', 16, 12, 0x8a6a58)); ceil.rotation.x = Math.PI / 2; ceil.position.y = 3.2; scene.add(ceil);
+  const trim = woodMat('walnut', 4, 0.1, 0x6a5040);
   for (const [len, x, z, ry] of [[12, -7.98, 0, Math.PI / 2], [12, 7.98, 0, Math.PI / 2], [16, 0, 5.98, 0]] as const) {
     const band = new THREE.Mesh(new THREE.BoxGeometry(len, 0.07, 0.04), trim); band.position.set(x, 2.1, z); band.rotation.y = ry; scene.add(band);
   }
@@ -139,10 +197,9 @@ export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Ro
   // than everything else in the room.
   const tvGroup = new THREE.Group(); tvGroup.position.set(-5.4, 0, 0); tvGroup.rotation.y = Math.PI / 2; scene.add(tvGroup);
   const tvAdd = <T extends THREE.Object3D>(o: T, x: number, y: number, z: number): T => { o.position.set(x, y, z); tvGroup.add(o); return o; };
-  const gold = phong({ color: 0xc9a24a, shininess: 80 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.9, roughness: 0.3 });
   const LEG = 0.3, CW = 1.45, CH = 1.15, CD = 0.7, FRONT = CD / 2;
-  const cabTex = wood('mahogany').clone(); cabTex.repeat.set(1, 1); cabTex.needsUpdate = true;
-  act(tvAdd(new THREE.Mesh(new RoundedBoxGeometry(CW, CH, CD, 4, 0.06), phong({ map: cabTex, shininess: 45, specular: 0x2a1a10 })), 0, LEG + CH / 2, 0), { go: 'tv' }, clickables);
+  act(tvAdd(new THREE.Mesh(new RoundedBoxGeometry(CW, CH, CD, 4, 0.06), woodMat('mahogany', CW, CH)), 0, LEG + CH / 2, 0), { go: 'tv' }, clickables);
   for (const [x, z] of [[-0.6, -0.25], [0.6, -0.25], [-0.6, 0.25], [0.6, 0.25]] as const) {
     const leg = tvAdd(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.014, LEG + 0.04, 10), trim), x * 1.05, LEG / 2, z * 1.1);
     leg.rotation.set(z * 0.5, 0, -x * 0.25);
@@ -150,9 +207,9 @@ export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Ro
   }
   const screenSize: [number, number] = [0.84, 0.63];
   const SX = -0.17, SY = LEG + 0.74;
-  const screen = act(new THREE.Mesh(new THREE.PlaneGeometry(...screenSize), new THREE.MeshBasicMaterial({ color: 0x000000 })), { tv: 'screen' }, clickables);
+  const screen = act(new THREE.Mesh(new THREE.PlaneGeometry(...screenSize), new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false })), { tv: 'screen' }, clickables);
   tvAdd(screen, SX, SY, FRONT + 0.002);
-  const overlay = new THREE.Mesh(new THREE.PlaneGeometry(...screenSize), new THREE.MeshBasicMaterial({ transparent: true }));
+  const overlay = new THREE.Mesh(new THREE.PlaneGeometry(...screenSize), new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false }));
   tvAdd(overlay, SX, SY, FRONT + 0.004);
   overlay.raycast = () => {};
   // Rounded mask over the tube, with a thin gold trim.
@@ -218,6 +275,7 @@ export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Ro
   };
 
   const decor = [fireplace(scene), lavaLamp(scene, new THREE.Vector3(3.55, 0, -3.1))];
+  finish(scene);
 
   return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, power, screenSize }, wall, turntable, nowPlaying, decor };
 }

@@ -6,6 +6,7 @@ import { CHANNELS } from './tv/channels';
 import { MusicController } from './ui/music-controller';
 import { completeSignInIfReturning } from './music/spotify-auth';
 import { Vinyl } from './vinyl';
+import { loadSurfaces, QUALITY_HIGH, QUALITY_PHONE, type Quality } from './scene/materials';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -24,18 +25,45 @@ async function main(): Promise<void> {
     $('knock').hidden = true;
     return;
   }
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  // Phones get half-size textures, fewer shadows and plainer shaders (see materials.ts).
+  // ?q=lo or ?q=hi overrides, for testing.
+  const qParam = new URLSearchParams(location.search).get('q');
+  const phone = matchMedia('(pointer: coarse)').matches;
+  const quality: Quality = qParam === 'lo' ? QUALITY_PHONE : qParam === 'hi' ? QUALITY_HIGH : phone ? QUALITY_PHONE : QUALITY_HIGH;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, quality === QUALITY_PHONE ? 1.75 : 2));
   renderer.setClearColor(0x000000, 0);
+  // Film-like response: highlights roll off instead of clipping, as a camera sees a lamp-lit room.
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = quality === QUALITY_PHONE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false; // the room barely moves; shadows are redrawn a few times a second
   const cssRenderer = new CSS3DRenderer({ element: $('css-layer') });
   const cssScene = new THREE.Scene();
 
-  // Shag is drawn as stacked layers; phones get fewer so they stay smooth.
-  // Let the front door paint first; the room takes a moment to build on slower phones.
+  // Let the front door paint first; the textures load and the room builds behind it.
   const knock = $<HTMLButtonElement>('knock');
   knock.disabled = true; knock.textContent = 'Lighting the fire…';
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-  const room = buildRoom({ pileLayers: matchMedia('(pointer: coarse)').matches ? 7 : 12 });
+  await loadSurfaces(quality, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const room = buildRoom({ pileLayers: quality.pileLayers });
   room.scene.background = null; // keep the canvas clear so the CSS layer can show through
+  // Bounce light: photograph the lit room once from head height over the pit and
+  // use that as the environment, so varnish, brass and glass reflect the room itself
+  // and shadows are filled with its warm light rather than flat grey.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  renderer.shadowMap.needsUpdate = true;
+  room.scene.position.y = -1.25; room.scene.updateMatrixWorld(true);
+  room.scene.environment = pmrem.fromScene(room.scene, 0.03, 0.05, 30).texture;
+  room.scene.position.y = 0; room.scene.updateMatrixWorld(true);
+  room.scene.environmentIntensity = 0.55;
+  // Metal shows nothing but reflections, so brass, chrome and the mirror get the full room.
+  room.scene.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (m && 'metalness' in m && m.metalness > 0.5) { m.envMap = room.scene.environment; m.envMapIntensity = 1.3; }
+  });
+  pmrem.dispose();
+  renderer.shadowMap.needsUpdate = true;
   $('stage').style.background = '#140c07';
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 60);
 
@@ -199,8 +227,21 @@ async function main(): Promise<void> {
   // Frame loop.
   const tmp = new THREE.Vector3();
   let last = performance.now();
+  let frame = 0;
+  // If the room runs slowly on this device (under ~22 frames a second once inside),
+  // draw it at a lower resolution: up to twice, never below one pixel per point.
+  let slow = { frames: 0, time: 0, cuts: 0 };
   renderer.setAnimationLoop((t) => {
     const dt = Math.min(0.1, (t - last) / 1000); last = t;
+    if (++frame % 8 === 0) renderer.shadowMap.needsUpdate = true;
+    if ($('door').hidden && slow.cuts < 2 && ++slow.frames > 10) {
+      slow.time += dt;
+      if (slow.frames === 100) {
+        const pr = renderer.getPixelRatio();
+        if (slow.time / 90 > 1 / 22 && pr > 1) { renderer.setPixelRatio(Math.max(1, pr * 0.75)); resize(); slow = { frames: 0, time: 0, cuts: slow.cuts + 1 }; }
+        else slow.cuts = 2;
+      }
+    }
     pos.lerp(goal.pos, 0.06); look.lerp(goal.look, 0.06);
     camera.position.copy(pos); camera.lookAt(tmp.copy(look));
     tv.tick();
@@ -223,7 +264,10 @@ async function main(): Promise<void> {
     grooveOnScreen: (frac: number) => screenOf(turntable.group.localToWorld(new THREE.Vector3(frac, 0.072, 0.0))),
     startOnScreen: () => screenOf(turntable.startButton),
     /** Point the camera anywhere (for screenshots). */
-    lookFrom: (p: [number, number, number], l: [number, number, number]) => { goal.pos.set(...p); goal.look.set(...l); },
+    lookFrom: (p: [number, number, number], l: [number, number, number], snap = false) => {
+      goal.pos.set(...p); goal.look.set(...l);
+      if (snap) { pos.copy(goal.pos); look.copy(goal.look); }
+    },
   };
 }
 

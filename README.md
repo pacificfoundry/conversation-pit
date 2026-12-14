@@ -9,7 +9,8 @@ A 1970s living room in the browser. Knock on the front door, sink into the pit, 
 - **Jukebox (paused).** The code stays in `src/jukebox/`, but the jukebox is out of the room. The turntable is the player.
 - **Record wall.** Three walnut ledges with brass labels. The first two rows are curated in `src/wall/crates.ts` (90s hip hop, 70s soul); the third fills with your saved Spotify albums. Covers are the real album art, fetched from Spotify's public oEmbed endpoint, so they show before sign-in.
 - **Turntable.** Tap a sleeve to take it off the wall, tap it again to read the back, then put it on. The record lands on the platter with grooves sized to each track's length. Drag the needle (or tap a track) to choose where to start, then press Start or the red button. Spotify plays that album from that track, and the needle follows the music inward.
-- **Decor.** Shag carpet, back cushions and throw pillows, a stone rim, a smoked-glass coffee table, ceiling beams, an arc lamp, a stone fireplace with a sunburst mirror, a lava lamp and plants. See `docs/design.md`.
+- **Decor.** Shag carpet, a channel-tufted boucle seat with piped corduroy cushions and throw pillows, a ledgestone rim, a smoked-glass coffee table, ceiling beams, an arc lamp, a ledgestone fireplace with a sunburst mirror, a lava lamp and plants. See `docs/design.md`.
+- **Look.** Physically based materials at true scale (walnut, teak, mahogany, cypress board-and-batten, Cherokee red concrete, ledgestone, corduroy, boucle, shag), filmic tone mapping, soft shadows, and bounce light from an environment map of the room itself. Phones get half-size textures, fewer shadows and plainer shaders, and the room drops its resolution if a device runs slowly. `?q=lo` or `?q=hi` forces a level.
 
 To change the albums on the wall, edit `src/wall/crates.ts`: a row label and up to 8 albums (title, artist, year, and the Spotify album id if you have it; without an id, the album is looked up after sign-in).
 - **Phone and desktop.** Touch works, and the layout handles portrait screens.
@@ -51,6 +52,9 @@ src/
   tv/                     channels, schedule (tested), Archive lookup, TV player
   vinyl.ts                the record ritual: pick, flip, put on, needle, start, follow
   scene/decor.ts          cushions, fireplace, arc lamp, lava lamp, hi-fi, plants
+  scene/materials.ts      texture sets, true-scale PBR surfaces, quality levels
+  scene/upholstery.ts     pillows, seat cushions, tufted seat back, piping (tested)
+  scene/woods.ts          the four woods and their finishes
   scene/tween.ts          small pose tweens
   wall/crates.ts          the albums on the wall (edit this)
   wall/catalog.ts         cover art from Spotify oEmbed, cached
@@ -59,20 +63,23 @@ src/
   jukebox/panel.ts        paused
   music/                  MusicSource interface, Spotify (PKCE + SDK + remote mode), demo synth
   ui/                     styles and the Sound controls
-scripts/                  smoke test, local test server, test-tape generator
+scripts/                  smoke test, local test server, test-tape generator, texture baker
+public/tex/               baked textures (scripts/make-textures.py; numpy + Pillow)
 docs/plan.md              plan, storyboard and board links
 ```
 
 ## Tests
 
 ```sh
-npm test                                   # schedule, groove and cover unit tests
+npm test                                   # schedule, groove, cover and upholstery unit tests
 npm run build                              # typecheck + production build
 scripts/make-fixtures.sh .smoke/site/fixtures   # needs ffmpeg
 npm run smoke                              # headless Chrome: desktop, phone, no-CORS video host
 ```
 
-The smoke test uses generated test-pattern "tapes", so it runs without reaching the Archive or Spotify.
+The smoke test uses generated test-pattern "tapes", so it runs without reaching the Archive or Spotify. Headless Chrome renders in software, so the walk-throughs use the phone texture set; one last run loads the full desktop set and checks it renders without errors.
+
+To retune a surface, edit `scripts/make-textures.py` and run `python3 scripts/make-textures.py public/tex [name ...]`.
 
 ## Known limits
 

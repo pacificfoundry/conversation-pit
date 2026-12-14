@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { MarchingCubes } from 'three/examples/jsm/objects/MarchingCubes.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { stoneTexture } from './textures';
 import { woodBox, woodMat } from './woods';
+import { currentQuality, fabric, shadow, surface } from './materials';
+import { pillowGeometry } from './upholstery';
 
 /**
  * Furnishings, drawn from how real pits were done: the Miller House pit
  * (Girard, 1957: stone-edged, piled with cushions), TWA's red sunken lounge,
  * and 1970s staples: dark wood paneling, wall-to-wall shag carried down into
  * the pit, mustard, avocado and rust, a stone fireplace, an arc lamp over the
- * seating, and a lava lamp. Everything is procedural; no image assets.
+ * seating, and a lava lamp. Surfaces come from baked texture sets (materials.ts).
  */
 
 const lam = (o: THREE.MeshLambertMaterialParameters) => new THREE.MeshLambertMaterial(o);
@@ -26,45 +26,65 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => 
 
 export interface Decor { tick(t: number, dt: number): void }
 
-/** Loose back cushions and throw pillows around the pit's seat ring. */
+/** Corduroy in one colour, with piping a shade darker. */
+const cushionMats = new Map<number, THREE.Material[]>();
+function corduroy(color: number, w: number, h: number): THREE.Material[] {
+  if (!cushionMats.has(color)) {
+    const piping = new THREE.Color(color).multiplyScalar(0.72).getHex();
+    cushionMats.set(color, [fabric('corduroy', color, w, h), fabric('corduroy', piping, 0.05, 2, true)]);
+  }
+  return cushionMats.get(color)!;
+}
+
+/** Loose back cushions and throw pillows around the pit's seat ring: plump, piped, in wide-wale corduroy. */
 export function cushions(scene: THREE.Scene, gap: number): void {
   const colors = [PALETTE.rust, PALETTE.mustard, PALETTE.avocado, PALETTE.rust, PALETTE.cream, PALETTE.mustard];
-  const back = new RoundedBoxGeometry(0.62, 0.42, 0.18, 3, 0.07);
+  const back = pillowGeometry(0.64, 0.46, 0.2);
   const n = 18;
   const span = Math.PI * 2 - gap - 0.3;
   for (let i = 0; i < n; i++) {
     const phi = gap / 2 + 0.15 + (span * (i + 0.5)) / n;
-    const m = new THREE.Mesh(back, lam({ color: colors[i % colors.length] }));
-    m.position.set(2.62 * Math.sin(phi), -0.03, 2.62 * Math.cos(phi));
+    const m = new THREE.Mesh(back, corduroy(colors[i % colors.length], 0.64, 0.46));
+    m.position.set(2.6 * Math.sin(phi), -0.03, 2.6 * Math.cos(phi));
     m.rotation.y = phi + Math.PI;
-    m.rotateX(-0.22);
+    m.rotateX(-0.2);
+    m.rotateZ((((i * 7) % 5) - 2) * 0.025); // not quite straight, as cushions never are
     scene.add(m);
   }
-  const pillow = new RoundedBoxGeometry(0.36, 0.34, 0.12, 3, 0.06);
+  const pillow = pillowGeometry(0.4, 0.4, 0.15);
   for (const [phi, c] of [[1.2, PALETTE.cream], [2.4, PALETTE.avocado], [3.1, PALETTE.mustard], [4.0, PALETTE.rust], [5.0, PALETTE.cream]] as const) {
-    const m = new THREE.Mesh(pillow, lam({ color: c }));
-    m.position.set(2.42 * Math.sin(phi), -0.12, 2.42 * Math.cos(phi));
+    const m = new THREE.Mesh(pillow, corduroy(c, 0.4, 0.4));
+    m.position.set(2.4 * Math.sin(phi), -0.14, 2.4 * Math.cos(phi));
     m.rotation.set(-0.5, phi + Math.PI + 0.3, 0.25);
     scene.add(m);
   }
 }
 
+let glowTex: THREE.Texture | undefined;
+/** A soft halo around a light source (a cheap stand-in for lens bloom). */
+export function glow(color: THREE.ColorRepresentation, size: number, opacity = 0.5): THREE.Sprite {
+  glowTex ??= canvasTex(128, 128, (g) => {
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.2, 'rgba(255,255,255,.45)');
+    gr.addColorStop(0.5, 'rgba(255,255,255,.1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  });
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  sp.scale.setScalar(size);
+  sp.raycast = () => {};
+  return sp;
+}
+
 /** Stone coping around the pit's edge, after the Miller House. */
 export function stoneRim(scene: THREE.Scene, r: number): void {
-  const stone = canvasTex(512, 64, (g) => {
-    g.fillStyle = '#8c8173'; g.fillRect(0, 0, 512, 64);
-    let x = 0;
-    while (x < 512) {
-      const w = 30 + Math.random() * 40;
-      g.fillStyle = `hsl(${28 + Math.random() * 12}, ${10 + Math.random() * 10}%, ${45 + Math.random() * 15}%)`;
-      g.fillRect(x + 2, 4, w - 4, 56); x += w;
-    }
-  });
-  stone.wrapS = THREE.RepeatWrapping; stone.repeat.set(6, 1);
-  const ring = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.18, r + 0.18, 0.06, 96, 1, true), lam({ map: stone, side: THREE.DoubleSide }));
+  const R = r + 0.18;
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.06, 128, 1, true), surface('ledgestone', Math.PI * 2 * R, 0.06, { side: THREE.DoubleSide }));
   ring.position.y = 0.03; scene.add(ring);
-  const top = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.18, 96), lam({ map: stone }));
+  // RingGeometry's UVs span its full diameter.
+  const top = new THREE.Mesh(new THREE.RingGeometry(r, R, 128, 2), surface('ledgestone', 2 * R, 2 * R, { roughness: 0.8 }));
   top.rotation.x = -Math.PI / 2; top.position.y = 0.061; scene.add(top);
+  const lip = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.06, 128, 1, true), surface('ledgestone', Math.PI * 2 * r, 0.06, { side: THREE.BackSide }));
+  lip.position.y = 0.03; scene.add(lip);
 }
 
 /** Smoked-glass coffee table on a walnut drum, in the pit's center. */
@@ -110,28 +130,45 @@ export function hifiFurniture(scene: THREE.Scene): void {
 export function fireplace(scene: THREE.Scene): Decor {
   const g = new THREE.Group(); g.position.set(7.68, 0, 0.6); g.rotation.y = -Math.PI / 2; scene.add(g);
   // Ledgestone laid in long horizontal courses, as on Wright's hearths.
-  const stone = stoneTexture(); stone.repeat.set(1.6, 2);
-  const stoneMat = lam({ map: stone, bumpMap: stone, bumpScale: 2 } as THREE.MeshLambertMaterialParameters);
-  const chimney = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.2, 0.6), stoneMat); chimney.position.set(0, 1.6, 0); g.add(chimney);
-  const hearth = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.3, 0.6), stoneMat); hearth.position.set(0, 0.15, 0.55); g.add(hearth);
-  const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 0.4), lam({ color: 0x0d0805, side: THREE.BackSide })); box.position.set(0, 0.7, 0.12); g.add(box);
-  const opening = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.8), new THREE.MeshBasicMaterial({ color: 0x120a06 })); opening.position.set(0, 0.7, 0.301); g.add(opening);
-  const logs = new THREE.Group(); logs.position.set(0, 0.36, 0.42); g.add(logs);
-  for (const [x, ry] of [[-0.15, 0.3], [0.15, -0.3]]) {
-    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 10), lam({ color: 0x3a2414 }));
-    log.rotation.set(0, ry, Math.PI / 2); log.position.x = x; logs.add(log);
+  // The chimney breast is built round the firebox opening (1.2 x 0.8 m), its stone
+  // courses running on unbroken from piece to piece.
+  const stonePiece = (x0: number, x1: number, y0: number, y1: number) => {
+    const w = x1 - x0, h = y1 - y0;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.6), surface('ledgestone', w, h, { offset: [(x0 + 1.3) / 1.2, y0 / 1.2] }));
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); g.add(m);
+  };
+  stonePiece(-1.3, -0.6, 0, 3.2); stonePiece(0.6, 1.3, 0, 3.2); stonePiece(-0.6, 0.6, 1.1, 3.2); stonePiece(-0.6, 0.6, 0, 0.3);
+  const hearth = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.3, 0.6), surface('ledgestone', 3.0, 0.3)); hearth.position.set(0, 0.15, 0.55); g.add(hearth);
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(3.06, 0.05, 0.66), surface('ledgestone', 3.06, 0.66, { roughness: 0.7 })); slab.position.set(0, 0.325, 0.55); g.add(slab);
+  // The firebox: sooty brick-dark inside, open to the room.
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 0.5), std({ color: 0x1a120d, roughness: 0.95, side: THREE.BackSide }));
+  box.position.set(0, 0.7, 0.06); g.add(box);
+  // Three split logs on a bed of embers.
+  const bark = woodMat('walnut', 0.6, 0.4, 0x3a2c22);
+  for (const [x, z, ry, rz, len] of [[-0.12, 0.12, 0.35, 0, 0.62], [0.14, 0.14, -0.3, 0, 0.58], [0.0, 0.02, 0.05, 0.12, 0.66]] as const) {
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, len, 12), bark);
+    log.rotation.set(0, ry, Math.PI / 2 + rz); log.position.set(x, 0.37 + (z < 0.1 ? 0.09 : 0), z); g.add(log);
   }
+  const embers = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.32), new THREE.MeshBasicMaterial({ color: 0xff4a08, toneMapped: false }));
+  embers.rotation.x = -Math.PI / 2; embers.position.set(0, 0.305, 0.08); g.add(embers);
+  // Flames: billboards that rise, thin and fade on their own cycles, so the fire licks.
   const flameTex = canvasTex(64, 128, (c) => {
-    const grad = c.createRadialGradient(32, 110, 4, 32, 90, 70);
-    grad.addColorStop(0, 'rgba(255,240,180,1)'); grad.addColorStop(0.3, 'rgba(255,150,40,.9)'); grad.addColorStop(0.7, 'rgba(200,60,10,.4)'); grad.addColorStop(1, 'rgba(120,20,0,0)');
-    c.fillStyle = grad; c.fillRect(0, 0, 64, 128);
+    c.filter = 'blur(3px)';
+    const grad = c.createRadialGradient(32, 100, 2, 32, 86, 60);
+    grad.addColorStop(0, 'rgba(255,245,200,1)'); grad.addColorStop(0.25, 'rgba(255,170,60,.95)'); grad.addColorStop(0.6, 'rgba(230,80,15,.5)'); grad.addColorStop(1, 'rgba(120,20,0,0)');
+    c.fillStyle = grad;
+    c.beginPath(); c.moveTo(32, 6); c.bezierCurveTo(52, 50, 58, 92, 32, 120); c.bezierCurveTo(6, 92, 12, 50, 32, 6); c.fill();
   });
-  const flames: THREE.Mesh[] = [];
-  for (let i = 0; i < 5; i++) {
-    const f = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.5), new THREE.MeshBasicMaterial({ map: flameTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    f.position.set(-0.3 + i * 0.15, 0.62, 0.42 + (i % 2) * 0.02); g.add(f); flames.push(f);
-  }
+  const flames = Array.from({ length: 11 }, (_, i) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    sp.raycast = () => {};
+    g.add(sp);
+    return { sp, x: -0.28 + (i / 10) * 0.56 + ((i * 37) % 7) * 0.008, z: 0.04 + ((i * 13) % 5) * 0.03, w: 0.16 + ((i * 7) % 4) * 0.03, h: 0.32 + ((i * 11) % 5) * 0.06, rate: 0.9 + ((i * 17) % 7) * 0.12, phase: i * 0.37 };
+  });
   const fire = new THREE.PointLight(0xff8a3a, 6, 7, 1.6); fire.position.set(0, 0.8, 0.9); g.add(fire);
+  if (currentQuality().extraShadows) shadow(fire, 512, 0.1, 4);
+  const halo = glow(0xff7a2a, 1.6, 0.35); halo.position.set(0, 0.7, 0.45); g.add(halo);
+  const inner = new THREE.PointLight(0xff7a2a, 1.6, 1.3, 1.6); inner.position.set(0, 0.55, 0.12); g.add(inner);
   // Sunburst mirror.
   const sun = new THREE.Group(); sun.position.set(0, 2.25, 0.32); g.add(sun);
   const brass = std({ color: 0xc9a24a, metalness: 0.8, roughness: 0.35 });
@@ -140,15 +177,19 @@ export function fireplace(scene: THREE.Scene): Decor {
     const a = (i / 24) * Math.PI * 2; const len = i % 2 ? 0.34 : 0.46;
     ray.position.set(Math.sin(a) * (0.2 + len / 2), Math.cos(a) * (0.2 + len / 2), 0); ray.rotation.z = -a; sun.add(ray);
   }
-  const mirror = new THREE.Mesh(new THREE.CircleGeometry(0.2, 40), std({ color: 0xc8c0b0, metalness: 1, roughness: 0.1 })); mirror.position.z = 0.006; sun.add(mirror);
+  const mirror = new THREE.Mesh(new THREE.CircleGeometry(0.2, 40), std({ color: 0xe8e0d0, metalness: 1, roughness: 0.14 })); mirror.position.z = 0.006; sun.add(mirror);
   const frame = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.015, 8, 40), brass); sun.add(frame);
   return {
     tick(t) {
-      flames.forEach((f, i) => {
-        const s = 0.85 + 0.25 * Math.sin(t * (7 + i) + i * 1.7) * Math.sin(t * 3.1 + i);
-        f.scale.set(1, s, 1); f.position.y = 0.62 + (s - 1) * 0.2;
-      });
+      for (const f of flames) {
+        const c = (t * f.rate + f.phase) % 1; // 0: born at the logs, 1: gone
+        f.sp.position.set(f.x + 0.02 * Math.sin(t * 5 + f.phase * 9), 0.46 + c * 0.22, f.z);
+        f.sp.scale.set(f.w * (1 - 0.5 * c), f.h * (0.7 + 0.5 * Math.sin(Math.PI * c)), 1);
+        f.sp.material.opacity = Math.sin(Math.PI * Math.min(1, c * 1.3)) * 0.85;
+      }
       fire.intensity = 5 + Math.sin(t * 11) * 0.6 + Math.sin(t * 17.3) * 0.4;
+      inner.intensity = 1.5 + Math.sin(t * 13.7) * 0.3;
+      halo.material.opacity = 0.3 + 0.05 * Math.sin(t * 9.1);
     },
   };
 }
@@ -165,9 +206,11 @@ export function arcLamp(scene: THREE.Scene): void {
   scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.018, 8), steel));
   const shade = new THREE.Mesh(new THREE.SphereGeometry(0.24, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), std({ color: 0xd8d8d8, metalness: 0.85, roughness: 0.3, side: THREE.DoubleSide }));
   shade.position.set(-1.3, 2.32, -0.76); scene.add(shade);
-  const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), new THREE.MeshBasicMaterial({ color: 0xffe2a8 }));
+  const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), new THREE.MeshBasicMaterial({ color: 0xfff0d0, toneMapped: false }));
   bulb.rotation.x = Math.PI / 2; bulb.position.set(-1.3, 2.33, -0.76); scene.add(bulb);
-  const light = new THREE.PointLight(0xffd59a, 9, 6, 1.4); light.position.set(-1.3, 2.1, -0.76); scene.add(light);
+  const light = new THREE.SpotLight(0xffd59a, 16, 0, 1.15, 0.75, 1.4); light.position.set(-1.3, 2.28, -0.76); light.target.position.set(-1.1, -0.7, -0.5); scene.add(light, light.target);
+  if (currentQuality().extraShadows) shadow(light, 1024, 0.1, 6);
+  const halo = glow(0xffd9a0, 0.9, 0.45); halo.position.set(-1.3, 2.25, -0.76); scene.add(halo);
 }
 
 /** A lava lamp on a side table: amber liquid, red wax that rises and falls. */
@@ -188,7 +231,8 @@ export function lavaLamp(scene: THREE.Scene, at: THREE.Vector3): Decor {
   wax.isolation = 30;
   wax.scale.set(0.065, 0.16, 0.065);
   wax.position.y = 0.64 + 0.16; g.add(wax);
-  const glow = new THREE.PointLight(0xff6a20, 2.2, 2.5, 1.6); glow.position.y = 0.8; g.add(glow);
+  const light = new THREE.PointLight(0xff6a20, 2.2, 2.5, 1.6); light.position.y = 0.8; g.add(light);
+  const halo = glow(0xff6a20, 0.55, 0.4); halo.position.y = 0.8; g.add(halo);
   // Wax blobs: each rises and sinks on its own slow cycle; strength sets its size.
   const blobs = [0, 1, 2, 3, 4].map((i) => ({ phase: i * 1.7, speed: 0.05 + i * 0.013, x: 0.44 + (i % 3) * 0.06, z: 0.46 + ((i * 7) % 3) * 0.04, k: 0.7 + (i % 3) * 0.25 }));
   let acc = 0;
@@ -204,7 +248,7 @@ export function lavaLamp(scene: THREE.Scene, at: THREE.Vector3): Decor {
       }
       wax.addBall(0.5, 0.04, 0.5, 1.1, 12); // the pool of wax at the bottom
       wax.update();
-      glow.intensity = 2 + 0.3 * Math.sin(t * 0.7);
+      light.intensity = 2 + 0.3 * Math.sin(t * 0.7);
     },
   };
 }

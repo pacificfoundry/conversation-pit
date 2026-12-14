@@ -7,3 +7,4 @@ dist
 .smoke/
 .vercel
 .env*
+__pycache__/

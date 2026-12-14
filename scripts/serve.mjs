@@ -1,7 +1,7 @@
 // Tiny static server with Range support. Usage: node serve.mjs <dir> <port> [cors]
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 const [dir, port, cors] = process.argv.slice(2);
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.mp4': 'video/mp4', '.map': 'application/json' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.mp4': 'video/mp4', '.map': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png' };
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'); let p = path.join(dir, decodeURIComponent(u.pathname));
   if (p.endsWith('/')) p += 'index.html';

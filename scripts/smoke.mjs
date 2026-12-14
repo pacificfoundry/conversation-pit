@@ -69,7 +69,9 @@ const tapSleeve = async (page, i) => {
   await page.mouse.click(pt.x, pt.y); await page.waitForTimeout(400);
 };
 
-await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/', { width: 1280, height: 800 }, async (page) => {
+// Software rendering here is slow, so the walk-throughs use the phone texture set (q=lo);
+// the full desktop look gets its own run at the end.
+await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1280, height: 800 }, async (page) => {
   await shot(page, 'd0_door');
   await page.click('#knock');
   await page.waitForTimeout(2500);
@@ -164,7 +166,7 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/', { width: 1280, 
   check('swapping records puts the first sleeve back', d.record === 'Superfly' && home, { d, home });
 });
 
-await run('no-cors video host', 'http://127.0.0.1:4173/?tapes=http://127.0.0.1:4174/', { width: 1280, height: 800 }, async (page) => {
+await run('no-cors video host', 'http://127.0.0.1:4173/?tapes=http://127.0.0.1:4174/&q=lo', { width: 1280, height: 800 }, async (page) => {
   await page.click('#knock'); await page.click('[data-go="tv"]'); await page.waitForTimeout(4000);
   const s = await tv(page);
   check('falls back to CSS3D and plays', s.css3d && s.ready >= 2 && !s.paused, s);
@@ -183,6 +185,17 @@ await run('phone', 'http://127.0.0.1:4173/?tapes=./fixtures/', { width: 390, hei
   const d = await deck(page);
   check('phone: record plays', d.state === 'playing' && d.record === 'Enter the Wu-Tang (36 Chambers)', d);
   await shot(page, 'p_turntable');
+});
+
+await run('desktop, full quality', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=hi', { width: 1280, height: 800 }, async (page) => {
+  const loaded = await page.evaluate(() => performance.getEntriesByType('resource').filter((r) => r.name.includes('/tex/')).length);
+  check('full quality: texture sets load', loaded >= 25, loaded);
+  await page.click('#knock', { noWaitAfter: true });
+  await page.waitForTimeout(6000);
+  await shot(page, 'h1_room_full');
+  await page.evaluate(() => window.pit.lookFrom([-0.6, 0.1, 0.9], [-2.2, -0.3, -1.6], true));
+  await page.waitForTimeout(6000);
+  await shot(page, 'h2_seat_full');
 });
 
 await browser.close();
