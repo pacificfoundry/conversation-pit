@@ -329,6 +329,6 @@ export const STATIONS: Record<StationName, Station> = {
   wall: { pos: V3(0, 1.9, -3.45), look: V3(0, 1.75, -6), pad: V3(0, 0.092, -3.55), label: 'Records', hint: 'Tap a record to pull it off the wall.', phoneDrop: 0.25 },
   turntable: { pos: V3(0.92, 1.3, -4.88), look: V3(0.92, 0.66, -5.68), pad: V3(0.92, 0.005, -4.78), label: 'Turntable', hint: 'Drag the needle onto a track, then press Start.', phoneDrop: 0.42 },
   fire: { pos: V3(5.45, 0.98, 0.6), look: V3(7.5, 0.68, 0.6), pad: V3(5.45, 0.005, 0.6), label: 'Fireplace', hint: 'By the fire. Drag to look around.' },
-  window: { pos: V3(6.6, 1.25, -1.85), look: V3(8.6, 1.98, -1.85), pad: V3(6.6, 0.005, -1.85), label: 'Window', hint: 'The night sky over the hills. Drag to look up at the stars.' },
+  window: { pos: V3(6.6, 1.25, -1.85), look: V3(8.6, 1.98, -1.85), pad: V3(6.6, 0.005, -1.85), label: 'Window', hint: 'The night sky over the hills. Drag to look up at the stars. (Milky Way photo: ESO/S. Brunier, CC BY 4.0)' },
   lava: { pos: V3(3.02, 0.86, -2.58), look: V3(3.55, 0.8, -3.1), pad: V3(2.95, 0.092, -2.5), label: 'Lava lamp', hint: 'The lava lamp, up close. The wax rises as the bulb warms it.' },
 };

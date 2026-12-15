@@ -71,14 +71,23 @@ function treeLine(seed: number): THREE.CanvasTexture {
   return t;
 }
 
+/** How the night sky sits outside (radians): band tilt, core height, core bearing. */
+export const SKY = { tilt: 0.85, lift: 0.26, azimuth: -0.16 };
+
 export function buildOutside(scene: THREE.Scene, quality: 'hi' | 'lo'): Outside {
   const group = new THREE.Group(); group.name = 'outside'; scene.add(group);
-  // Sky: galactic coordinates in the image, turned so the band rises steeply out of the
-  // hills beyond the windows (east wall, +x) with the bright core low, as on a summer night.
+  // Sky: an all-sky photo in galactic coordinates, the galactic centre in the middle of
+  // the image. On a sphere that puts the centre due +x (out of the windows) on the
+  // horizon, with the band lying flat. The image is drawn as seen from inside, so z is
+  // mirrored to keep east and west the right way round. Then, in this order: tilt the
+  // band about the line of sight so it climbs to the left (Aquila and Cygnus above
+  // Sagittarius, as facing south on a summer night), lift the core just clear of the
+  // hills, and swing it a little right of the window's centre bar.
   const skyMat = new THREE.MeshBasicMaterial({ color: 0x9aa0b0, side: THREE.BackSide, toneMapped: false, depthWrite: false, fog: false });
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(45, 64, 32), skyMat);
-  sky.rotation.order = 'YXZ';
-  sky.rotation.set(0.62, -Math.PI / 2 + 0.25, -1.05);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(45, 96, 48), skyMat);
+  sky.scale.z = -1;
+  sky.rotation.order = 'YZX';
+  sky.rotation.set(SKY.tilt, SKY.azimuth, SKY.lift);
   sky.renderOrder = -10;
   sky.raycast = () => {};
   group.add(sky);

@@ -10,8 +10,8 @@ A 1970s living room in the browser. Knock on the front door, sink into the pit, 
 - **Record wall.** Three walnut ledges with brass labels. The first two rows are curated in `src/wall/crates.ts` (90s hip hop, 70s soul); the third fills with your saved Spotify albums. Covers are the real album art, fetched from Spotify's public oEmbed endpoint, so they show before sign-in.
 - **Turntable.** Tap a sleeve to take it off the wall, tap it again to read the back, then put it on. The record lands on the platter with grooves sized to each track's length. Drag the needle (or tap a track) to choose where to start, then press Start or the red button. Spotify plays that album from that track, and the needle follows the music inward.
 - **Decor.** Shag carpet, a channel-tufted boucle seat with piped corduroy cushions and throw pillows, a ledgestone rim, a smoked-glass coffee table, ceiling beams, an arc lamp, a ledgestone fireplace with a sunburst mirror, a lava lamp and plants. See `docs/design.md`.
-- **Fire.** The firebox plays `public/media/fire.mp4` when it exists: licensed footage of burning logs, looped by `scripts/make-fire.sh`, laid in with additive blending. The firelight on the room follows the footage's brightness. Without the file, animated flames stand in.
-- **Windows.** The two art-glass windows are real openings: leaded colour round the edge, clear glass in the middle. Outside is a sky dome of the Milky Way (`public/sky/`, made by `scripts/make-sky.py`; from ESO's panorama when it is given one, credit ESO/S. Brunier, CC BY 4.0), a tree line and hills. The dome follows the camera, so the stars sit at infinity and the trees shift against the frame.
+- **Fire.** The firebox plays `public/media/fire.mp4`: real footage of burning logs, cropped and looped by `scripts/make-fire.sh`, laid in with additive blending so its black drops away. The firelight on the room follows the footage's brightness. If the file cannot play, animated flames stand in.
+- **Windows.** The two art-glass windows are real openings: leaded colour round the edge, clear glass in the middle. Outside is a sky dome of the Milky Way (`public/sky/`, made by `scripts/make-sky.py` from ESO's all-sky panorama), a tree line and hills. The sky is turned so the band climbs out of the hills with the bright core low, as on a summer night (`SKY` in `src/scene/outside.ts`). The dome follows the camera, so the stars sit at infinity and the trees shift against the frame.
 - **Lava lamp.** The wax is simulated by heat (`src/scene/lava-sim.ts`): it warms over the bulb, rises, cools under the cap and sinks, clinging at each end until warm or cool enough to let go. It is drawn as one surface (marching cubes) so blobs neck, pinch off and merge.
 - **Look.** Physically based materials at true scale (walnut, teak, mahogany, cypress board-and-batten in 8 ft lengths with staggered butt joints, Cherokee red concrete, ledgestone, corduroy, boucle, shag), filmic tone mapping, soft shadows, and bounce light from an environment map of the room itself. Phones get half-size textures, fewer shadows and plainer shaders, and the room drops its resolution if a device runs slowly. `?q=lo` or `?q=hi` forces a level.
 
@@ -90,3 +90,9 @@ To retune a surface, edit `scripts/make-textures.py` and run `python3 scripts/ma
 - Five albums on the wall have no Spotify id yet (they did not show in one market's search). They are looked up by title after sign-in; until then they show a generated sleeve.
 - Friends do not see each other yet. Shared presence comes in Sprint 4.
 - On a portrait phone, use the TV button to see the TV; the Room view faces the records and the fire.
+
+## Credits
+
+- Milky Way panorama: ESO/S. Brunier, [eso0932a](https://www.eso.org/public/images/eso0932a/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Resized for the sky dome.
+- Fire footage: "Close-up shot of a wood burning" by Jonathan on [Pexels](https://www.pexels.com/video/close-up-shot-of-a-wood-burning-6937884/), under the Pexels License. Cropped, recoloured at the black point and looped.
+- The raw files are kept on the `assets/raw` branch, which is never merged.

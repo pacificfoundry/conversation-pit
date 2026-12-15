@@ -178,8 +178,10 @@ export function fireplace(scene: THREE.Scene): Fire {
   video.setAttribute('playsinline', ''); video.crossOrigin = 'anonymous';
   video.src = new URL('media/fire.mp4', document.baseURI).href;
   const footageTex = new THREE.VideoTexture(video); footageTex.colorSpace = THREE.SRGBColorSpace;
-  const footage = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 0.74), new THREE.MeshBasicMaterial({ map: footageTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-  footage.position.set(0, 0.68, -0.02); footage.visible = false; footage.raycast = () => {}; footage.renderOrder = 2;
+  // The plane is larger than the opening: the stone hides its edges, and the flames'
+  // tips run up out of sight into the flue, as in a real firebox.
+  const footage = new THREE.Mesh(new THREE.PlaneGeometry(1.57, 1.0), new THREE.MeshBasicMaterial({ map: footageTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  footage.position.set(0, 0.79, -0.02); footage.visible = false; footage.raycast = () => {}; footage.renderOrder = 2;
   g.add(footage);
   let live = false;
   video.addEventListener('playing', () => { live = true; footage.visible = true; for (const f of flames) f.sp.visible = false; });
