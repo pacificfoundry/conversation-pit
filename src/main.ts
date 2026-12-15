@@ -10,6 +10,9 @@ import { Vinyl } from './vinyl';
 import { loadSurfaces, QUALITY_HIGH, QUALITY_PHONE, type Quality } from './scene/materials';
 import { buildPads } from './scene/pads';
 import { buildOutside } from './scene/outside';
+import { buildHand } from './scene/hand';
+import type { Drink } from './scene/drink';
+import type { Spot } from './scene/bar';
 import { route } from './nav/path';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -80,6 +83,10 @@ async function main(): Promise<void> {
   // Floor pads go in after the room's reflections are captured, so they do not glow in the varnish.
   const pads = buildPads(room.scene, STATIONS);
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 60);
+  // The drink in your hand, drawn over the room at the bottom right.
+  const hand = buildHand(reducedMotion);
+  hand.scene.environment = room.scene.environment;
+  hand.scene.environmentIntensity = 0.8;
 
   const resize = () => {
     const w = innerWidth, h = innerHeight;
@@ -88,6 +95,7 @@ async function main(): Promise<void> {
     camera.aspect = w / h;
     camera.fov = w / h < 1 ? 72 : 55; // portrait phones need a wider view
     camera.updateProjectionMatrix();
+    hand.resize(w, h);
   };
   addEventListener('resize', () => { resize(); const f = framed(station); goal.pos.copy(f.pos); goal.look.copy(f.look); });
   resize();
@@ -124,6 +132,8 @@ async function main(): Promise<void> {
     document.querySelectorAll<HTMLButtonElement>('#nav button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.go === name)));
     $('tvbar').hidden = !(name === 'tv' || name === 'pit');
     $('barpanel').hidden = name !== 'bar';
+    room.bar.closeUp(name === 'bar');
+    drinkUi();
     if (name !== 'cabinet') room.cabinet.toggle(false);
     if (name !== 'wall' && vinyl.inspecting) void vinyl.putBack(vinyl.inspecting);
     vinyl.renderPanel();
@@ -206,11 +216,56 @@ async function main(): Promise<void> {
       steps.hidden = false;
       room.bar.make(r.name, (i) => {
         [...steps.children].forEach((li, k) => { li.className = i === -1 || k < i ? 'done' : k === i ? 'now' : ''; });
-        if (i === -1) hint(`${r.name}, made. Cheers.`);
+        if (i === -1) { hint(`${r.name}, made. Tap the glass, or Take, to pick it up.`); drinkUi(); }
       });
     });
     $('bar-drinks').append(b);
   }
+
+  // Drinks: take a finished one from the bar (or any table), carry it, sip it, set it down.
+  const place = (d: Drink, sp: Spot) => {
+    sp.drink = d; d.group.position.copy(sp.pos); d.group.rotation.set(0, (d.id * 1.7) % (Math.PI * 2), 0); d.body.position.set(0, 0, 0);
+    room.scene.add(d.group); d.update();
+  };
+  const take = (sp: Spot) => {
+    const d = sp.drink;
+    if (!d || room.bar.busy(d)) return;
+    sp.drink = null; d.group.removeFromParent();
+    const prev = hand.release();
+    if (prev) place(prev, sp); // a swap: the one you had goes where this one was
+    hand.hold(d);
+    hint(d.empty ? 'An empty glass. The bar can make another.' : `The ${d.recipe.name} is yours. Tap the glass to take a sip; it goes where you go.`);
+    drinkUi();
+  };
+  const setDown = () => {
+    const d = hand.held; if (!d) return;
+    const here = camera.position;
+    const free = room.spots.filter((sp) => !sp.drink).sort((a, b) => a.pos.distanceTo(here) - b.pos.distanceTo(here))[0];
+    if (!free) { hint('Every table is full.'); return; }
+    hand.release(); place(d, free);
+    hint(`Set down on ${free.label}.`);
+    drinkUi();
+  };
+  const sip = () => {
+    const d = hand.held; if (!d) return;
+    if (d.empty) { hint('Empty. The bar can make another.'); return; }
+    hand.sip();
+    setTimeout(() => { if (hand.held === d) hint(d.empty ? `That was the last of the ${d.recipe.name}.` : `${d.recipe.name}: ${Math.round(d.remaining * 100)}% left.`); drinkUi(); }, 900);
+  };
+  function drinkUi(): void {
+    const ready = room.bar.ready();
+    $('bar-take').hidden = !ready || station !== 'bar';
+    if (ready) $('bar-take').textContent = hand.held ? `Swap for the ${ready.recipe.name}` : `Take the ${ready.recipe.name}`;
+    $('drink-down').hidden = !hand.held;
+    hand.avoid(openPanel());
+  }
+  /** The panel open on screen, if any, so the hand keeps clear of it. */
+  const openPanel = (): DOMRect | null => {
+    const p = [...document.querySelectorAll<HTMLElement>('.panel')].find((el) => !el.hidden && el.offsetParent !== null);
+    return p ? p.getBoundingClientRect() : null;
+  };
+  $('bar-take').addEventListener('click', () => { const sp = room.spots.find((x) => x.drink === room.bar.ready()); if (sp) take(sp); });
+  $('drink-down').addEventListener('click', setDown);
 
   // Music and the record ritual. The jukebox is paused; the turntable is the player.
   const music = new MusicController();
@@ -234,7 +289,7 @@ async function main(): Promise<void> {
   // A pillow under the finger: tapped, it is tossed; dragged, it is carried.
   let pillowDown: { i: number; point: THREE.Vector3 } | null = null, carrying = false;
   const label = $('padlabel');
-  const tappable = () => [...room.clickables, ...pads.targets];
+  const tappable = () => [...room.clickables, ...pads.targets, ...room.spots.flatMap((sp) => (sp.drink ? [sp.drink.glass] : []))];
   canvas.addEventListener('pointerdown', (e) => {
     downAt = { x: e.clientX, y: e.clientY, yaw, pitch };
     looking = false;
@@ -278,6 +333,11 @@ async function main(): Promise<void> {
     const h = pick(e, tappable());
     const name = h?.object.userData.pad as StationName | undefined;
     const pillow = typeof h?.object.userData.pillow === 'number';
+    if (typeof h?.object.userData.drink === 'number' && !hand.hit(e.clientX, e.clientY)) {
+      canvas.style.cursor = 'grab'; label.hidden = false; label.textContent = 'Pick up the drink';
+      label.style.left = `${e.clientX + 14}px`; label.style.top = `${e.clientY - 10}px`; pads.hover(null); return;
+    }
+    if (hand.hit(e.clientX, e.clientY)) { canvas.style.cursor = 'pointer'; label.hidden = false; label.textContent = 'Take a sip'; label.style.left = `${e.clientX - 90}px`; label.style.top = `${e.clientY - 30}px`; pads.hover(null); return; }
     pads.hover(name ?? null);
     canvas.style.cursor = pillow ? 'grab' : h ? 'pointer' : '';
     label.hidden = !name && !pillow;
@@ -298,7 +358,9 @@ async function main(): Promise<void> {
     }
     if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) return;
     downAt = null;
+    if (hand.hit(e.clientX, e.clientY)) { sip(); return; }
     const hit = pick(e, tappable());
+    if (hit && typeof hit.object.userData.drink === 'number') { const sp = room.spots.find((x) => x.drink?.id === hit.object.userData.drink); if (sp) take(sp); return; }
     if (hit) act(hit.object.userData.action as Action, hit.point);
   });
   const act = (a: Action, point: THREE.Vector3) => {
@@ -365,6 +427,8 @@ async function main(): Promise<void> {
 
   // Frame loop.
   const tmp = new THREE.Vector3();
+  const lastPos = camera.position.clone();
+  let lastHeading = 0;
   let last = performance.now();
   let frame = 0;
   // If the room runs slowly on this device (under ~22 frames a second once inside),
@@ -388,19 +452,35 @@ async function main(): Promise<void> {
     sph.theta += yawNow; sph.phi = THREE.MathUtils.clamp(sph.phi - pitchNow, 0.15, Math.PI - 0.15);
     camera.lookAt(tmp.copy(pos).add(dir.setFromSpherical(sph)));
     pads.tick(t / 1000);
-    outside.tick(camera);
+    outside.tick(camera, dt, station === 'window');
+    // The hand sways with walking and turning.
+    const heading = Math.atan2(dir.x, dir.z);
+    let turn = heading - lastHeading; if (turn > Math.PI) turn -= Math.PI * 2; if (turn < -Math.PI) turn += Math.PI * 2;
+    lastHeading = heading;
+    hand.tick(dt, camera.position.distanceTo(lastPos) / Math.max(dt, 1e-3), turn / Math.max(dt, 1e-3));
+    lastPos.copy(camera.position);
+    if (frame % 30 === 0 && hand.held) hand.avoid(openPanel());
+    if (frame % 6 === 0 && hand.held) {
+      // The set-down button rides above the glass.
+      const g = hand.onScreen(), b = $('drink-down');
+      b.style.left = `${Math.round(g.x - b.offsetWidth / 2)}px`; b.style.top = `${Math.round(g.y - 150)}px`; b.style.right = 'auto'; b.style.bottom = 'auto';
+    }
     tv.tick();
     vinyl.tick();
     turntable.tick(dt, reducedMotion);
     room.decor.forEach((d) => d.tick(t / 1000, dt));
     renderer.render(room.scene, camera);
+    if (hand.held) {
+      // Over the room, with its own depth, so the glass never sinks into a wall.
+      renderer.autoClear = false; renderer.clearDepth(); renderer.render(hand.scene, hand.camera); renderer.autoClear = true;
+    }
     if (tv.css3d) cssRenderer.render(cssScene, camera);
   });
 
   // Hooks for the headless smoke test.
   const screenOf = (o: THREE.Object3D | THREE.Vector3) => {
     const v = (o instanceof THREE.Vector3 ? o.clone() : o.getWorldPosition(new THREE.Vector3())).project(camera);
-    return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
+    return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, behind: v.z > 1 };
   };
   (window as unknown as { pit: object }).pit = {
     go, tv, music, wall, turntable, vinyl, screenOf, get station() { return station; },
@@ -411,6 +491,10 @@ async function main(): Promise<void> {
     /** A floor pad's centre, on screen. */
     padOnScreen: (n: StationName) => screenOf(STATIONS[n].pad),
     lava: room.lava, fire: room.fire, pillows: room.pillows, bar: room.bar, cabinet: room.cabinet,
+    hand, sky: outside.life, spots: room.spots,
+    /** The finished drink on the bar mat, on screen. */
+    readyOnScreen: () => { const d = room.bar.ready(); return d ? screenOf(d.group.localToWorld(new THREE.Vector3(0, 0.05, 0))) : null; },
+    handOnScreen: () => hand.onScreen(),
     pillowOnScreen: (i: number) => screenOf(room.pillows.meshes[i]),
     /** What a tap at (x, y) would land on. */
     pickAt: (x: number, y: number) => { const h = pick({ clientX: x, clientY: y } as PointerEvent, tappable()); return h ? { pillow: (h.object.userData.pillow as number | undefined) ?? null, action: h.object.userData.action ?? null } : null; },

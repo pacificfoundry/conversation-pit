@@ -4,19 +4,21 @@ A 1970s living room in the browser. Knock on the front door, sink into the pit, 
 
 **v0.1 (walking skeleton) includes:**
 
-- **Front door and room.** The door has a Knock button, and a Connect Spotify button for anyone not yet signed in. Glowing pads on the floor mark ten places to go (Front door, Pit, TV, Records, Turntable, Fireplace, Window, Lava lamp, Bar, Cabinet). Tap one and you walk there at eye height, round the pit rather than over it (`src/nav/path.ts`). Drag anywhere to look around. The button row at the bottom is a backup; keys 1 to 9 and 0 work too.
+- **Front door and room.** The door has a Knock button, and a Connect Spotify button for anyone not yet signed in. Glowing pads on the floor mark eleven places to go (Front door, Pit, TV, Records, Turntable, Fireplace, Fireside, Window, Lava lamp, Bar, Cabinet). Tap one and you walk there at eye height, round the pit rather than over it (`src/nav/path.ts`). Drag anywhere to look around. The button row at the bottom is a backup; keys 1 to 9 and 0 work too.
 - **Pit TV.** Six clock-synced channels of public-domain film from the Internet Archive: 02 Cartoons (Fleischer Superman, Popeye), 04 Classroom and 07 Tomorrowland (Prelinger), 09 Drive-In (intermission reels), 11 Newsreel (Universal-International stories) and 13 Jukebox (1940s Soundies), with real 1950s commercials in the breaks on the first three. Every guest on a channel sees the same second. Tap the screen or the dial to change channels.
 - **Jukebox (paused).** The code stays in `src/jukebox/`, but the jukebox is out of the room. The turntable is the player.
 - **Record wall.** Three walnut ledges with brass labels. The first two rows are curated in `src/wall/crates.ts` (90s hip hop, 70s soul); the third fills with your saved Spotify albums. Covers are the real album art, fetched from Spotify's public oEmbed endpoint, so they show before sign-in.
 - **Turntable.** Tap a sleeve to take it off the wall, tap it again to read the back, then put it on. The record lands on the platter with grooves sized to each track's length. Drag the needle (or tap a track) to choose where to start, then press Start or the red button. Spotify plays that album from that track, and the needle follows the music inward.
 - **Pillows.** Eighteen back cushions and six throw pillows, each worn its own way (a dent where someone leans, one side faded, now and then a stain), lying where physics settles them (`src/scene/pillow-physics.ts`, cannon-es). Tap one to toss it; drag one to carry it and let go to throw it.
-- **Bar.** A corner cocktail bar: button-tufted vinyl front, walnut top, brass foot rail, swivel stools, a smoked gold-veined mirror and shelves of bottles under two amber pendants. At the Bar pad, pick one of seven classic drinks and it is made on the counter (glass, ice, pour, garnish) while the recipe's steps light up (`src/scene/bar.ts`).
+- **Bar.** A corner cocktail bar: button-tufted vinyl front, walnut top, brass foot rail, swivel stools, a smoked gold-veined mirror and shelves of bottles under two amber pendants. Seventeen bottles of period spirits, each turned from its own profile (square Tennessee, flat flask, tall gin, squat liqueur) with see-through glass, the spirit inside and a painted label with gold foil (`src/scene/bottles.ts`). The brands are invented lookalikes, not real logos. At the Bar pad, pick one of seven classic drinks and it is made on the counter while the recipe's steps light up: the glass is set down, ice goes in, each bottle in the recipe lifts off its shelf and pours, then the garnish (`src/scene/bar.ts`, recipes in `src/scene/drink.ts`).
+- **Drink in hand.** Tap the finished glass (or Take) to pick it up. It sits in your hand at the bottom right of the screen, a silhouette of hand, cuff and corduroy sleeve, and goes wherever you walk. Tap it to take a sip; "Set your drink down" puts it on the nearest free table (bar, coffee table, fireside table or hearth) (`src/scene/hand.ts`).
+- **Fireside.** A leather lounge chair in front of the fire with an ottoman, a sheepskin, and a side table with a brass ashtray and a matchbook. Its pad sits you in the chair facing the fire (`src/scene/fireside.ts`).
 - **Smoking cabinet.** Walnut, with a brass "21+ ADULTS ONLY" plate. Behind its glass doors: a hookah, tins of shisha, a tobacco jar and pipes on a rack. Tap the glass to open it (`src/scene/cabinet.ts`).
 - **Decor.** Shag carpet, a channel-tufted boucle seat, a ledgestone rim, a smoked-glass coffee table, ceiling beams, an arc lamp, a ledgestone fireplace with a sunburst mirror, a lava lamp and plants. See `docs/design.md`.
 - **Fire.** The firebox plays `public/media/fire.mp4`: real footage of burning logs, cropped and looped by `scripts/make-fire.sh`, laid in with additive blending so its black drops away. The firelight on the room follows the footage's brightness. If the file cannot play, animated flames stand in.
-- **Windows.** The two art-glass windows are real openings: leaded colour round the edge, clear glass in the middle. Outside is a sky dome of the Milky Way (`public/sky/`, made by `scripts/make-sky.py` from ESO's all-sky panorama), a tree line and hills. The sky is turned so the band climbs out of the hills with the bright core low, as on a summer night (`SKY` in `src/scene/outside.ts`). The dome follows the camera, so the stars sit at infinity and the trees shift against the frame.
+- **Windows.** The two art-glass windows are real openings: leaded colour round the edge, clear glass in the middle. Outside is a sky dome of the Milky Way (`public/sky/`, made by `scripts/make-sky.py` from ESO's all-sky panorama), a tree line and hills. The sky is turned so the band climbs out of the hills with the bright core low, as on a summer night (`SKY` in `src/scene/outside.ts`). The dome follows the camera, so the stars sit at infinity and the trees shift against the frame. The night moves (`src/scene/sky-life.ts`): clouds drift across the stars and catch the moonlight; the moon shows tonight's real phase and crosses the window over twelve hours; a shooting star now and then (more often while you stand at the window); once in a while an owl flies past.
 - **Lava lamp.** The wax is simulated by heat (`src/scene/lava-sim.ts`): it warms over the bulb, rises, cools under the cap and sinks, clinging at each end until warm or cool enough to let go. It is drawn as one surface (marching cubes) so blobs neck, pinch off and merge.
-- **Look.** Physically based materials at true scale (walnut, teak, mahogany, cypress board-and-batten in 8 ft lengths with staggered butt joints, Cherokee red concrete, ledgestone, corduroy, boucle, shag), filmic tone mapping, soft shadows, and bounce light from an environment map of the room itself. Phones get half-size textures, fewer shadows and plainer shaders, and the room drops its resolution if a device runs slowly. `?q=lo` or `?q=hi` forces a level.
+- **Look.** Physically based materials at true scale (walnut, teak, mahogany, cypress board-and-batten in 8 ft lengths with staggered butt joints, Cherokee red concrete, ledgestone, corduroy, boucle, shag), filmic tone mapping, soft shadows, contact shadows under furniture and along the foot of each wall (`src/scene/contact.ts`), and bounce light from an environment map of the room itself. Phones get half-size textures, fewer shadows and plainer shaders, and the room drops its resolution if a device runs slowly. `?q=lo` or `?q=hi` forces a level.
 
 To change the albums on the wall, edit `src/wall/crates.ts`: a row label and up to 8 albums (title, artist, year, and the Spotify album id if you have it; without an id, the album is looked up after sign-in).
 - **Phone and desktop.** Touch works, and the layout handles portrait screens.
@@ -62,7 +64,13 @@ src/
   scene/decor.ts          fireplace, arc lamp, hi-fi, plants
   scene/pillows.ts        the loose cushions: worn meshes on physics bodies
   scene/pillow-physics.ts the pit as physics, tossing and carrying (tested)
-  scene/bar.ts            the corner bar and its drinks
+  scene/bar.ts            the corner bar: shelves, making a drink, pouring
+  scene/bottles.ts        bottle shapes and painted labels (tested)
+  scene/drink.ts          recipes, glasses, the drink's level and sips (tested)
+  scene/hand.ts           the drink in your hand, drawn over the room
+  scene/fireside.ts       the leather chair by the fire
+  scene/sky-life.ts       clouds, moon phase (tested), shooting stars, the owl
+  scene/contact.ts        soft contact shadows
   scene/cabinet.ts        the smoking cabinet
   scene/materials.ts      texture sets, true-scale PBR surfaces, quality levels
   scene/upholstery.ts     pillows, seat cushions, tufted seat back, piping (tested)
@@ -84,7 +92,7 @@ docs/plan.md              plan, storyboard and board links
 ## Tests
 
 ```sh
-npm test                                   # schedule, groove, cover and upholstery unit tests
+npm test                                   # schedule, groove, upholstery, pillow, moon, bottle and drink unit tests
 npm run build                              # typecheck + production build
 scripts/make-fixtures.sh .smoke/site/fixtures   # needs ffmpeg
 npm run smoke                              # headless Chrome: desktop, phone, no-CORS video host

@@ -10,7 +10,9 @@ import { RecordWall } from '../wall/record-wall';
 import { arcLamp, beams, coffeeTable, fireplace, hifiFurniture, plants, stoneRim, type Decor, type Fire } from './decor';
 import { lavaLamp, type LavaLamp } from './lava';
 import { buildPillows, type Pillows } from './pillows';
-import { buildBar, type Bar } from './bar';
+import { buildBar, type Bar, type Spot } from './bar';
+import { buildFireside, FIRESIDE_VIEW, type Fireside } from './fireside';
+import { contactShadows } from './contact';
 import { buildCabinet, type Cabinet } from './cabinet';
 
 /**
@@ -28,7 +30,7 @@ export type Action =
   | { pillow: number }
   | { cabinet: true };
 
-export type StationName = 'room' | 'pit' | 'tv' | 'wall' | 'turntable' | 'fire' | 'window' | 'lava' | 'bar' | 'cabinet';
+export type StationName = 'room' | 'pit' | 'tv' | 'wall' | 'turntable' | 'fire' | 'fireside' | 'window' | 'lava' | 'bar' | 'cabinet';
 
 export interface Room {
   scene: THREE.Scene;
@@ -44,6 +46,9 @@ export interface Room {
   pillows: Pillows;
   bar: Bar;
   cabinet: Cabinet;
+  fireside: Fireside;
+  /** Everywhere a drink can be set down: the bar mat, the coffee table, the side table, the hearth. */
+  spots: Spot[];
 }
 
 const lam = (o: THREE.MeshLambertMaterialParameters) => new THREE.MeshLambertMaterial(o);
@@ -322,10 +327,25 @@ export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pi
   const bar = buildBar(scene, !!opts.reduced, clickables);
   const cabinet = buildCabinet(scene, !!opts.reduced);
   clickables.push(...cabinet.clickables);
-  const decor: Decor[] = [fire, lava, pillows, bar, cabinet];
+  // A leather chair by the fire.
+  const fireside = buildFireside(scene);
+  clickables.push(...fireside.clickables);
+  // Places to set a drink down. The coffee table's glass top is at -0.32; the hearth's ledge at 0.35.
+  const spot = (x: number, y: number, z: number, label: string): Spot => ({ pos: new THREE.Vector3(x, y, z), drink: null, label });
+  const spots: Spot[] = [
+    ...bar.spots,
+    spot(0.5, -0.318, 0.42, 'the coffee table'), spot(-0.45, -0.318, 0.5, 'the coffee table'), spot(0.58, -0.318, -0.45, 'the coffee table'), spot(-0.52, -0.318, -0.36, 'the coffee table'),
+    ...fireside.spots,
+    spot(7.02, 0.351, 1.78, 'the hearth'), spot(7.02, 0.351, -0.56, 'the hearth'),
+  ];
+  // Drinks that are set down keep their surface level (the bar ticks its own).
+  const others = spots.filter((sp) => !bar.spots.includes(sp));
+  const drinks: Decor = { tick() { for (const sp of others) sp.drink?.update(); } };
+  contactShadows(scene);
+  const decor: Decor[] = [fire, lava, pillows, bar, cabinet, drinks];
   finish(scene);
 
-  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, power, screenSize }, wall, turntable, nowPlaying, decor, fire, lava, pillows, bar, cabinet };
+  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, power, screenSize }, wall, turntable, nowPlaying, decor, fire, lava, pillows, bar, cabinet, fireside, spots };
 }
 
 /**
@@ -342,6 +362,7 @@ export const STATIONS: Record<StationName, Station> = {
   wall: { pos: V3(0, 1.9, -3.45), look: V3(0, 1.75, -6), pad: V3(0, 0.092, -3.55), label: 'Records', hint: 'Tap a record to pull it off the wall.', phoneDrop: 0.25 },
   turntable: { pos: V3(0.92, 1.3, -4.88), look: V3(0.92, 0.66, -5.68), pad: V3(0.92, 0.005, -4.78), label: 'Turntable', hint: 'Drag the needle onto a track, then press Start.', phoneDrop: 0.42 },
   fire: { pos: V3(5.45, 0.98, 0.6), look: V3(7.5, 0.68, 0.6), pad: V3(5.45, 0.005, 0.6), label: 'Fireplace', hint: 'By the fire. Drag to look around.' },
+  fireside: { pos: FIRESIDE_VIEW.pos, look: FIRESIDE_VIEW.look, pad: FIRESIDE_VIEW.pad, label: 'Fireside', hint: 'In the leather chair by the fire. Put your feet up.' },
   window: { pos: V3(6.6, 1.25, -1.85), look: V3(8.6, 1.98, -1.85), pad: V3(6.6, 0.005, -1.85), label: 'Window', hint: 'The night sky over the hills. Drag to look up at the stars. (Milky Way photo: ESO/S. Brunier, CC BY 4.0)' },
   lava: { pos: V3(3.02, 0.86, -2.58), look: V3(3.55, 0.8, -3.1), pad: V3(2.95, 0.092, -2.5), label: 'Lava lamp', hint: 'The lava lamp, up close. The wax rises as the bulb warms it.' },
   bar: { pos: V3(6.1, 1.5, -3.2), look: V3(6.1, 1.1, -5.5), pad: V3(6.1, 0.005, -3.35), label: 'Bar', hint: 'The bar. Pick a drink and watch it made.' },

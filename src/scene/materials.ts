@@ -24,7 +24,7 @@ export interface Quality {
   pileLayers: number;
 }
 
-export const QUALITY_HIGH: Quality = { tex: 'hi', physical: true, shadowSize: 2048, extraShadows: true, pileLayers: 15 };
+export const QUALITY_HIGH: Quality = { tex: 'hi', physical: true, shadowSize: 4096, extraShadows: true, pileLayers: 15 };
 export const QUALITY_PHONE: Quality = { tex: 'lo', physical: false, shadowSize: 1024, extraShadows: false, pileLayers: 9 };
 
 export type SurfaceName = 'walnut' | 'teak' | 'mahogany' | 'cypress' | 'corduroy' | 'boucle' | 'ledgestone' | 'concrete';

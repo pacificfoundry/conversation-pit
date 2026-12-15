@@ -220,6 +220,41 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   const bar = await page.evaluate(() => window.pit.bar.state());
   check('making a drink pours it and shows the recipe', bar.drinks[0] === 'Old Fashioned' && bar.making === null && (await page.locator('#bar-steps li.done').count()) === 4, bar);
   await shot(page, 'd11_bar');
+  // Carry the drink: take it, walk with it, sip it, set it down.
+  await page.click('#bar-take'); await page.waitForTimeout(2500);
+  const inHand = await page.evaluate(() => ({ held: window.pit.hand.held?.recipe.name ?? null, down: !document.getElementById('drink-down').hidden, left: window.pit.spots.filter((sp) => sp.drink).length }));
+  check('Take puts the drink in your hand', inHand.held === 'Old Fashioned' && inHand.down && inHand.left === 0, inHand);
+  await page.click('[data-go="pit"]'); await page.waitForTimeout(3000);
+  const carried = await page.evaluate(() => ({ held: window.pit.hand.held?.recipe.name ?? null, at: window.pit.handOnScreen(), station: window.pit.station }));
+  check('the drink stays in your hand as you walk', carried.held === 'Old Fashioned' && carried.station === 'pit' && carried.at.x > 640 && carried.at.x < 1280 && carried.at.y > 400 && carried.at.y < 800, carried);
+  await shot(page, 'd11b_drink_in_hand');
+  await page.mouse.click(carried.at.x, carried.at.y); await page.waitForTimeout(2500);
+  const sipped = await page.evaluate(() => window.pit.hand.held?.remaining ?? null);
+  check('tapping the glass in your hand takes a sip', sipped !== null && sipped < 1, sipped);
+  await page.click('#drink-down'); await page.waitForTimeout(2500);
+  const put = await page.evaluate(() => ({ held: !!window.pit.hand.held, on: window.pit.spots.filter((sp) => sp.drink).map((sp) => sp.label) }));
+  check('set your drink down puts it on the nearest table', !put.held && put.on.length === 1 && !put.on[0].startsWith('bar'), put);
+  // The fireside seat, from its floor pad.
+  // From the first place where its pad is in view.
+  let seat = null;
+  for (const from of ['room', 'lava', 'window', 'bar']) {
+    await page.click(`[data-go="${from}"]`); await page.waitForTimeout(3000);
+    const p = await page.evaluate(() => window.pit.padOnScreen('fireside'));
+    if (p && !p.behind && p.x > 60 && p.x < 1220 && p.y > 80 && p.y < 700) { seat = { from, ...p }; break; }
+  }
+  if (seat) { await page.mouse.click(seat.x, seat.y); await page.waitForTimeout(3000); }
+  check('the fireside chair has its own pad', await page.evaluate(() => window.pit.station) === 'fireside', seat);
+  await shot(page, 'd11c_fireside');
+  // The window: moon at tonight's phase, shooting stars and the owl come by.
+  await page.click('[data-go="window"]'); await page.waitForTimeout(3000);
+  const life = await page.evaluate(() => {
+    window.pit.sky.shootNow(0.5, true); window.pit.sky.owlNow(0.5);
+    const age = (((Date.now() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000) % 29.530588853 + 29.530588853) % 29.530588853;
+    return { moon: window.pit.sky.moon, expect: (1 - Math.cos(2 * Math.PI * age / 29.530588853)) / 2, stars: window.pit.sky.stars, owls: window.pit.sky.owls };
+  });
+  await page.waitForTimeout(2500);
+  check('the window sky: tonight\'s moon, a shooting star, an owl', Math.abs(life.moon.lit - life.expect) < 0.01 && life.stars >= 1 && life.owls >= 1, life);
+  await shot(page, 'd11d_window_life');
   // The cabinet: tap the glass and the doors open.
   await page.click('[data-go="cabinet"]'); await page.waitForTimeout(3000);
   const door = await page.evaluate(() => window.pit.cabinetOnScreen());

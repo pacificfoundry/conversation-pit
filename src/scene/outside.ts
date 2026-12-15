@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { rng } from './textures';
+import { buildSkyLife, type SkyLife } from './sky-life';
 
 /**
  * The night outside the art-glass windows: a sky dome of the Milky Way that
@@ -8,7 +9,7 @@ import { rng } from './textures';
  * against the window frame as you move, as a view through a window does.
  */
 
-export interface Outside { group: THREE.Group; sky: THREE.Mesh; tick(camera: THREE.Camera): void }
+export interface Outside { group: THREE.Group; sky: THREE.Mesh; life: SkyLife; tick(camera: THREE.Camera, dt: number, atWindow: boolean): void }
 
 /** A silhouette band of pines and oaks against a faint horizon glow, for the inside of a cylinder. */
 function treeLine(seed: number): THREE.CanvasTexture {
@@ -118,9 +119,15 @@ export function buildOutside(scene: THREE.Scene, quality: 'hi' | 'lo'): Outside 
   const ground = new THREE.Mesh(new THREE.ShapeGeometry(gs), new THREE.MeshBasicMaterial({ color: 0x07090b, toneMapped: false }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.05; ground.raycast = () => {};
   group.add(ground);
+  // Clouds, the moon, shooting stars and the odd owl. The windows look out along +x.
+  const life = buildSkyLife(new THREE.Vector3(1, 0, 0), quality);
+  group.add(life.group);
   return {
-    group, sky,
-    tick(camera) { sky.position.copy(camera.position); airglow.position.set(camera.position.x, 4, camera.position.z); },
+    group, sky, life,
+    tick(camera, dt, atWindow) {
+      sky.position.copy(camera.position); airglow.position.set(camera.position.x, 4, camera.position.z);
+      life.tick(camera, dt, atWindow);
+    },
   };
 }
 
