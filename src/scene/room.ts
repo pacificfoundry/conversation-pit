@@ -7,8 +7,11 @@ import { currentQuality, fabric, shadow, SHAG_SPAN, shagTextures, surface } from
 import { arcPiping, cappedLathe, seatCushionGeometry, tuftedBackGeometry } from './upholstery';
 import { Turntable } from '../turntable/turntable';
 import { RecordWall } from '../wall/record-wall';
-import { arcLamp, beams, coffeeTable, cushions, fireplace, hifiFurniture, plants, stoneRim, type Decor, type Fire } from './decor';
+import { arcLamp, beams, coffeeTable, fireplace, hifiFurniture, plants, stoneRim, type Decor, type Fire } from './decor';
 import { lavaLamp, type LavaLamp } from './lava';
+import { buildPillows, type Pillows } from './pillows';
+import { buildBar, type Bar } from './bar';
+import { buildCabinet, type Cabinet } from './cabinet';
 
 /**
  * The living room: floor with the sunken pit, wood-panel walls, the TV console,
@@ -21,9 +24,11 @@ export type Action =
   | { tv: 'dial' | 'screen' | 'power' }
   | { record: number }
   | { needle: true }
-  | { start: true };
+  | { start: true }
+  | { pillow: number }
+  | { cabinet: true };
 
-export type StationName = 'room' | 'pit' | 'tv' | 'wall' | 'turntable' | 'fire' | 'window' | 'lava';
+export type StationName = 'room' | 'pit' | 'tv' | 'wall' | 'turntable' | 'fire' | 'window' | 'lava' | 'bar' | 'cabinet';
 
 export interface Room {
   scene: THREE.Scene;
@@ -36,6 +41,9 @@ export interface Room {
   decor: Decor[];
   fire: Fire;
   lava: LavaLamp;
+  pillows: Pillows;
+  bar: Bar;
+  cabinet: Cabinet;
 }
 
 const lam = (o: THREE.MeshLambertMaterialParameters) => new THREE.MeshLambertMaterial(o);
@@ -102,7 +110,7 @@ function act<T extends THREE.Object3D>(o: T, a: Action, list: THREE.Object3D[]):
   return o;
 }
 
-export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Room {
+export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pileLayers: 12 }): Room {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x140c07);
   const clickables: THREE.Object3D[] = [];
@@ -163,7 +171,8 @@ export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Ro
   }
   scene.add(new THREE.Mesh(arcPiping(2.83, 0.16, gap / 2, span, 0.008), welt));
   const step = new THREE.Mesh(new RoundedBoxGeometry(1.4, 0.35, 0.5, 3, 0.03), fabric('boucle', 0x4a2412, 1.4, 0.5)); step.position.set(0, -0.525, 2.72); scene.add(step);
-  cushions(scene, gap);
+  const pillows = buildPillows(scene, gap);
+  clickables.push(...pillows.meshes);
   stoneRim(scene, 3);
   coffeeTable(scene, -0.7);
 
@@ -309,10 +318,14 @@ export function buildRoom(opts: { pileLayers: number } = { pileLayers: 12 }): Ro
 
   const fire = fireplace(scene);
   const lava = lavaLamp(scene, new THREE.Vector3(3.55, 0, -3.1));
-  const decor: Decor[] = [fire, lava];
+  // The corner bar and, beside it, the smoking cabinet.
+  const bar = buildBar(scene, !!opts.reduced, clickables);
+  const cabinet = buildCabinet(scene, !!opts.reduced);
+  clickables.push(...cabinet.clickables);
+  const decor: Decor[] = [fire, lava, pillows, bar, cabinet];
   finish(scene);
 
-  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, power, screenSize }, wall, turntable, nowPlaying, decor, fire, lava };
+  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, power, screenSize }, wall, turntable, nowPlaying, decor, fire, lava, pillows, bar, cabinet };
 }
 
 /**
@@ -324,11 +337,13 @@ export interface Station { pos: THREE.Vector3; look: THREE.Vector3; pad: THREE.V
 const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export const STATIONS: Record<StationName, Station> = {
   room: { pos: V3(-2.9, 2.45, 5.1), look: V3(1.7, 0.45, -2.6), pad: V3(-2.9, 0.005, 5.1), label: 'Front door', hint: 'The living room. Tap a glowing pad on the floor to walk there; drag to look around.' },
-  pit: { pos: V3(1.9, 0.5, 1.0), look: V3(-5.4, 0.85, 0), pad: V3(1.2, -0.625, 0.7), label: 'The pit', hint: 'In the pit, facing the TV. Tap the screen to change the channel.' },
+  pit: { pos: V3(1.9, 0.5, 1.0), look: V3(-5.4, 0.85, 0), pad: V3(1.2, -0.625, 0.7), label: 'The pit', hint: 'In the pit, facing the TV. Tap the screen to change the channel; drag a pillow to move it.' },
   tv: { pos: V3(-3.35, 1.12, 0), look: V3(-5.4, 0.92, 0), pad: V3(-3.45, 0.092, 0.0), label: 'TV', hint: 'A 1950s set. Tap the screen or the dial to change channel; the cream knob turns it on and off.' },
   wall: { pos: V3(0, 1.9, -3.45), look: V3(0, 1.75, -6), pad: V3(0, 0.092, -3.55), label: 'Records', hint: 'Tap a record to pull it off the wall.', phoneDrop: 0.25 },
   turntable: { pos: V3(0.92, 1.3, -4.88), look: V3(0.92, 0.66, -5.68), pad: V3(0.92, 0.005, -4.78), label: 'Turntable', hint: 'Drag the needle onto a track, then press Start.', phoneDrop: 0.42 },
   fire: { pos: V3(5.45, 0.98, 0.6), look: V3(7.5, 0.68, 0.6), pad: V3(5.45, 0.005, 0.6), label: 'Fireplace', hint: 'By the fire. Drag to look around.' },
   window: { pos: V3(6.6, 1.25, -1.85), look: V3(8.6, 1.98, -1.85), pad: V3(6.6, 0.005, -1.85), label: 'Window', hint: 'The night sky over the hills. Drag to look up at the stars. (Milky Way photo: ESO/S. Brunier, CC BY 4.0)' },
   lava: { pos: V3(3.02, 0.86, -2.58), look: V3(3.55, 0.8, -3.1), pad: V3(2.95, 0.092, -2.5), label: 'Lava lamp', hint: 'The lava lamp, up close. The wax rises as the bulb warms it.' },
+  bar: { pos: V3(6.1, 1.5, -3.2), look: V3(6.1, 1.1, -5.5), pad: V3(6.1, 0.005, -3.35), label: 'Bar', hint: 'The bar. Pick a drink and watch it made.' },
+  cabinet: { pos: V3(3.3, 1.42, -4.3), look: V3(3.3, 1.12, -5.9), pad: V3(3.3, 0.005, -4.5), label: 'Cabinet', hint: 'The smoking cabinet. 21+ adults only. Tap the glass to open it.' },
 };

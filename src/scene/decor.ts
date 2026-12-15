@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { woodBox, woodMat } from './woods';
-import { currentQuality, fabric, shadow, surface } from './materials';
-import { pillowGeometry } from './upholstery';
+import { currentQuality, shadow, surface } from './materials';
 
 /**
  * Furnishings, drawn from how real pits were done: the Miller House pit
@@ -26,40 +25,6 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => 
 export interface Decor { tick(t: number, dt: number): void }
 /** The fire also needs a tap to start its footage on phones that hold back video. */
 export interface Fire extends Decor { unlock(): void; readonly footage: boolean }
-
-/** Corduroy in one colour, with piping a shade darker. */
-const cushionMats = new Map<number, THREE.Material[]>();
-function corduroy(color: number, w: number, h: number): THREE.Material[] {
-  if (!cushionMats.has(color)) {
-    const piping = new THREE.Color(color).multiplyScalar(0.72).getHex();
-    cushionMats.set(color, [fabric('corduroy', color, w, h), fabric('corduroy', piping, 0.05, 2, true)]);
-  }
-  return cushionMats.get(color)!;
-}
-
-/** Loose back cushions and throw pillows around the pit's seat ring: plump, piped, in wide-wale corduroy. */
-export function cushions(scene: THREE.Scene, gap: number): void {
-  const colors = [PALETTE.rust, PALETTE.mustard, PALETTE.avocado, PALETTE.rust, PALETTE.cream, PALETTE.mustard];
-  const back = pillowGeometry(0.64, 0.46, 0.2);
-  const n = 18;
-  const span = Math.PI * 2 - gap - 0.3;
-  for (let i = 0; i < n; i++) {
-    const phi = gap / 2 + 0.15 + (span * (i + 0.5)) / n;
-    const m = new THREE.Mesh(back, corduroy(colors[i % colors.length], 0.64, 0.46));
-    m.position.set(2.6 * Math.sin(phi), -0.03, 2.6 * Math.cos(phi));
-    m.rotation.y = phi + Math.PI;
-    m.rotateX(-0.2);
-    m.rotateZ((((i * 7) % 5) - 2) * 0.025); // not quite straight, as cushions never are
-    scene.add(m);
-  }
-  const pillow = pillowGeometry(0.4, 0.4, 0.15);
-  for (const [phi, c] of [[1.2, PALETTE.cream], [2.4, PALETTE.avocado], [3.1, PALETTE.mustard], [4.0, PALETTE.rust], [5.0, PALETTE.cream]] as const) {
-    const m = new THREE.Mesh(pillow, corduroy(c, 0.4, 0.4));
-    m.position.set(2.4 * Math.sin(phi), -0.14, 2.4 * Math.cos(phi));
-    m.rotation.set(-0.5, phi + Math.PI + 0.3, 0.25);
-    scene.add(m);
-  }
-}
 
 let glowTex: THREE.Texture | undefined;
 /** A soft halo around a light source (a cheap stand-in for lens bloom). */

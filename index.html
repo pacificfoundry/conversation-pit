@@ -21,7 +21,11 @@
       <h1 id="door-title">The Conversation Pit</h1>
       <p id="door-note">Shag carpet, a sunken sofa, the fire lit and a wall of records.</p>
       <button id="knock" type="button">Knock</button>
-      <p class="fine">Sound starts when you knock.</p>
+      <p class="fine" id="door-fine">Sound starts when you knock.</p>
+      <div id="door-spotify" hidden>
+        <button id="door-connect" type="button">Connect Spotify first</button>
+        <p class="fine">To play the records on your own Spotify Premium. You stay connected on this device. Or just knock: the room has demo music.</p>
+      </div>
     </div>
   </div>
 
@@ -82,13 +86,23 @@
             <input id="sp-client" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="Spotify Client ID" />
             <button id="sp-save" type="button">Save</button>
           </div>
+          <button id="sp-reset" class="link" type="button" hidden>Use the room's own Client ID</button>
         </div>
         <div id="sp-signin" hidden>
-          <p>Spotify Premium is required.</p>
-          <button id="sp-login" class="primary" type="button">Sign in with Spotify</button>
+          <p>Spotify Premium is required. You sign in once on each device; it remembers you.</p>
+          <button id="sp-login" class="primary" type="button">Connect Spotify</button>
         </div>
+        <p id="sp-which" class="fine" hidden></p>
         <button id="sp-logout" class="link" type="button" hidden>Sign out of Spotify</button>
+        <button id="sp-change" class="link" type="button" hidden>Use a different Client ID</button>
       </details>
+    </section>
+
+    <section id="barpanel" class="panel" hidden aria-label="The bar">
+      <p class="eyebrow">The bar</p>
+      <h2 id="bar-title">Make a drink</h2>
+      <div id="bar-drinks" class="row"></div>
+      <ol id="bar-steps" hidden></ol>
     </section>
 
     <nav id="nav" aria-label="Move around the room">
@@ -100,6 +114,8 @@
       <button type="button" data-go="fire">Fire</button>
       <button type="button" data-go="window">Window</button>
       <button type="button" data-go="lava">Lava lamp</button>
+      <button type="button" data-go="bar">Bar</button>
+      <button type="button" data-go="cabinet">Cabinet</button>
     </nav>
     <div id="padlabel" hidden></div>
   </div>

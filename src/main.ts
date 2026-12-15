@@ -3,8 +3,9 @@ import { CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { buildRoom, STATIONS, type Action, type StationName } from './scene/room';
 import { PitTV } from './tv/tv';
 import { CHANNELS } from './tv/channels';
-import { MusicController } from './ui/music-controller';
-import { completeSignInIfReturning } from './music/spotify-auth';
+import { RECIPES } from './scene/bar';
+import { MusicController, connectSpotify } from './ui/music-controller';
+import { clientId, completeSignInIfReturning, isSignedIn } from './music/spotify-auth';
 import { Vinyl } from './vinyl';
 import { loadSurfaces, QUALITY_HIGH, QUALITY_PHONE, type Quality } from './scene/materials';
 import { buildPads } from './scene/pads';
@@ -16,6 +17,11 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 async function main(): Promise<void> {
   const returning = await completeSignInIfReturning();
+  // Spotify is connected from the front door, before going in, so the trip to
+  // Spotify's sign-in page never takes anyone out of the room.
+  $('door-spotify').hidden = !(clientId() && !isSignedIn());
+  if (returning === 'signed-in') $('door-note').textContent = 'Spotify is connected. Coming in…';
+  $('door-connect').addEventListener('click', () => { void connectSpotify(); });
 
   // Renderers: WebGL on top (transparent where the TV punches a hole), CSS3D beneath.
   const canvas = $<HTMLCanvasElement>('gl');
@@ -28,6 +34,8 @@ async function main(): Promise<void> {
     $('knock').hidden = true;
     return;
   }
+  // Drinks at the bar fill by moving a clipping plane up the liquid.
+  renderer.localClippingEnabled = true;
   // Phones get half-size textures, fewer shadows and plainer shaders (see materials.ts).
   // ?q=lo or ?q=hi overrides, for testing.
   const qParam = new URLSearchParams(location.search).get('q');
@@ -49,7 +57,7 @@ async function main(): Promise<void> {
   knock.disabled = true; knock.textContent = 'Lighting the fire…';
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   await loadSurfaces(quality, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
-  const room = buildRoom({ pileLayers: quality.pileLayers });
+  const room = buildRoom({ pileLayers: quality.pileLayers, reduced: reducedMotion });
   room.scene.background = null; // keep the canvas clear so the CSS layer can show through
   const outside = buildOutside(room.scene, quality.tex);
   // Bounce light: photograph the lit room once from head height over the pit and
@@ -115,6 +123,8 @@ async function main(): Promise<void> {
     hint(STATIONS[name].hint);
     document.querySelectorAll<HTMLButtonElement>('#nav button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.go === name)));
     $('tvbar').hidden = !(name === 'tv' || name === 'pit');
+    $('barpanel').hidden = name !== 'bar';
+    if (name !== 'cabinet') room.cabinet.toggle(false);
     if (name !== 'wall' && vinyl.inspecting) void vinyl.putBack(vinyl.inspecting);
     vinyl.renderPanel();
   };
@@ -185,6 +195,23 @@ async function main(): Promise<void> {
   $('tv-power').addEventListener('click', tvDo(() => tv.togglePower()));
   tv.setChannel(0);
 
+  // The bar: pick a drink; the recipe's steps light up as it is made.
+  const steps = $('bar-steps');
+  for (const r of RECIPES) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = r.name; b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => {
+      document.querySelectorAll('#bar-drinks button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      $('bar-title').textContent = r.name;
+      steps.replaceChildren(...r.steps.map((t) => { const li = document.createElement('li'); li.textContent = t; return li; }));
+      steps.hidden = false;
+      room.bar.make(r.name, (i) => {
+        [...steps.children].forEach((li, k) => { li.className = i === -1 || k < i ? 'done' : k === i ? 'now' : ''; });
+        if (i === -1) hint(`${r.name}, made. Cheers.`);
+      });
+    });
+    $('bar-drinks').append(b);
+  }
+
   // Music and the record ritual. The jukebox is paused; the turntable is the player.
   const music = new MusicController();
   music.onState((s) => tv.setDucked(s.playing));
@@ -204,6 +231,8 @@ async function main(): Promise<void> {
   const isShown = (o: THREE.Object3D | null): boolean => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
   let downAt: { x: number; y: number; yaw: number; pitch: number } | null = null;
   let dragging = false, looking = false;
+  // A pillow under the finger: tapped, it is tossed; dragged, it is carried.
+  let pillowDown: { i: number; point: THREE.Vector3 } | null = null, carrying = false;
   const label = $('padlabel');
   const tappable = () => [...room.clickables, ...pads.targets];
   canvas.addEventListener('pointerdown', (e) => {
@@ -211,11 +240,26 @@ async function main(): Promise<void> {
     looking = false;
     dragging = station === 'turntable' && turntable.state !== 'empty' && pick(e, [turntable.needleTarget])?.object === turntable.needleTarget;
     if (dragging) canvas.setPointerCapture(e.pointerId);
+    const h = dragging ? undefined : pick(e, tappable());
+    pillowDown = h && typeof h.object.userData.pillow === 'number' ? { i: h.object.userData.pillow as number, point: h.point.clone() } : null;
+    carrying = false;
   });
   canvas.addEventListener('pointermove', (e) => {
     if (dragging) {
       const h = pick(e, [turntable.needleTarget]);
       if (h) turntable.needleTo(h.point);
+      return;
+    }
+    if (pillowDown && downAt && (e.buttons & 1 || e.pointerType === 'touch')) {
+      if (!carrying && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) {
+        carrying = true; canvas.setPointerCapture(e.pointerId); label.hidden = true;
+        room.pillows.grab(pillowDown.i, pillowDown.point, camera);
+      }
+      if (carrying) {
+        ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+        ray.setFromCamera(ndc, camera);
+        room.pillows.drag(ray.ray);
+      }
       return;
     }
     if (downAt && (e.buttons & 1 || e.pointerType === 'touch')) {
@@ -233,13 +277,17 @@ async function main(): Promise<void> {
     // Hover: name the pad under the pointer.
     const h = pick(e, tappable());
     const name = h?.object.userData.pad as StationName | undefined;
+    const pillow = typeof h?.object.userData.pillow === 'number';
     pads.hover(name ?? null);
-    canvas.style.cursor = h ? 'pointer' : '';
-    label.hidden = !name;
-    if (name) { label.textContent = STATIONS[name].label; label.style.left = `${e.clientX + 14}px`; label.style.top = `${e.clientY - 10}px`; }
+    canvas.style.cursor = pillow ? 'grab' : h ? 'pointer' : '';
+    label.hidden = !name && !pillow;
+    if (name || pillow) { label.textContent = name ? STATIONS[name].label : 'Drag to move it, tap to toss it'; label.style.left = `${e.clientX + 14}px`; label.style.top = `${e.clientY - 10}px`; }
   });
   canvas.addEventListener('pointerleave', () => { pads.hover(null); label.hidden = true; });
+  canvas.addEventListener('pointercancel', () => { if (carrying) room.pillows.release(); carrying = false; pillowDown = null; downAt = null; looking = false; });
   canvas.addEventListener('pointerup', (e) => {
+    if (carrying) { carrying = false; pillowDown = null; downAt = null; room.pillows.release(); return; }
+    pillowDown = null;
     if (looking) { looking = false; downAt = null; return; }
     if (dragging) {
       dragging = false;
@@ -268,11 +316,15 @@ async function main(): Promise<void> {
     } else if ('start' in a) {
       if (station !== 'turntable') go('turntable');
       void vinyl.toggle();
+    } else if ('pillow' in a) room.pillows.toss(a.pillow);
+    else if ('cabinet' in a) {
+      if (station !== 'cabinet') go('cabinet');
+      else room.cabinet.toggle();
     }
   };
   addEventListener('keydown', (e) => {
     if ((e.target as HTMLElement).closest('input')) return;
-    const keys: Record<string, StationName> = { '1': 'room', '2': 'pit', '3': 'tv', '4': 'wall', '5': 'turntable', '6': 'fire', '7': 'window', '8': 'lava' };
+    const keys: Record<string, StationName> = { '1': 'room', '2': 'pit', '3': 'tv', '4': 'wall', '5': 'turntable', '6': 'fire', '7': 'window', '8': 'lava', '9': 'bar', '0': 'cabinet' };
     if (keys[e.key]) go(keys[e.key]);
     if (e.key === 'c' || e.key === 'C') { tv.nextChannel(); renderTv(); }
     if (e.key === '+' || e.key === '=') { tv.changeVolume(0.1); renderTv(); }
@@ -281,19 +333,35 @@ async function main(): Promise<void> {
     if (e.key === 'Escape' && vinyl.inspecting) void vinyl.putBack(vinyl.inspecting);
   });
 
-  // Front door.
-  if (returning === 'signed-in') $('door-note').textContent = 'Spotify is connected. Knock to come back in.';
-  if (returning === 'error') $('door-note').textContent = 'Spotify sign-in did not finish. Knock to come in; you can try again at the turntable.';
-  knock.disabled = false; knock.textContent = 'Knock';
-  knock.addEventListener('click', () => {
+  // Front door. Sound may only start from a tap or a key, so the Knock starts it.
+  let soundOn = false;
+  const startSound = () => {
+    if (soundOn) return;
+    soundOn = true;
     tv.unlock();
     room.fire.unlock();
     void music.unlock();
+  };
+  const enter = (to: StationName) => {
     $('door').classList.add('open');
     $('hud').hidden = false;
-    go(returning === 'none' ? 'room' : 'turntable');
+    go(to);
     setTimeout(() => { $('door').hidden = true; }, reducedMotion ? 0 : 650);
-  }, { once: true });
+  };
+  if (returning === 'signed-in') {
+    // Back from Spotify's sign-in: straight in to the records, no second knock.
+    // There has been no tap on this page yet, so the sound starts on the first one.
+    for (const ev of ['click', 'keydown'] as const) addEventListener(ev, startSound, { once: true, capture: true });
+    enter('turntable');
+    hint('Spotify is connected. Pick a record from the wall; the sound comes on with your first tap.');
+  } else {
+    if (returning === 'error') $('door-note').textContent = 'Spotify sign-in did not finish. Try again below, or knock to come in with the demo music.';
+    knock.disabled = false; knock.textContent = 'Knock';
+    knock.addEventListener('click', () => {
+      startSound();
+      enter(returning === 'none' ? 'room' : 'turntable');
+    }, { once: true });
+  }
 
   // Frame loop.
   const tmp = new THREE.Vector3();
@@ -342,7 +410,12 @@ async function main(): Promise<void> {
     startOnScreen: () => screenOf(turntable.startButton),
     /** A floor pad's centre, on screen. */
     padOnScreen: (n: StationName) => screenOf(STATIONS[n].pad),
-    lava: room.lava, fire: room.fire,
+    lava: room.lava, fire: room.fire, pillows: room.pillows, bar: room.bar, cabinet: room.cabinet,
+    pillowOnScreen: (i: number) => screenOf(room.pillows.meshes[i]),
+    /** What a tap at (x, y) would land on. */
+    pickAt: (x: number, y: number) => { const h = pick({ clientX: x, clientY: y } as PointerEvent, tappable()); return h ? { pillow: (h.object.userData.pillow as number | undefined) ?? null, action: h.object.userData.action ?? null } : null; },
+    /** A point on the cabinet's right-hand glass door, on screen. */
+    cabinetOnScreen: () => screenOf(room.cabinet.group.localToWorld(new THREE.Vector3(0.22, 1.25, 0.22))),
     /** Point the camera anywhere (for screenshots). */
     lookFrom: (p: [number, number, number], l: [number, number, number], snap = false) => {
       goal.pos.set(...p); goal.look.set(...l);

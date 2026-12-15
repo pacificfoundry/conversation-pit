@@ -152,9 +152,16 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   // Sound settings live on the turntable panel.
   await page.click('details#source summary'); await page.waitForTimeout(200);
   await page.click('#src-spotify'); await page.waitForTimeout(300);
-  check('spotify setup asks for client id', await page.isVisible('#sp-setup'), null);
-  await page.fill('#sp-client', '0123456789abcdef0123456789abcdef'); await page.click('#sp-save');
-  check('then offers sign-in', await page.isVisible('#sp-signin'), null);
+  // With the room's own Client ID built in, pasting another is one link away.
+  const builtIn = await page.isVisible('#sp-change');
+  if (builtIn) await page.click('#sp-change');
+  check('spotify setup asks for client id', await page.isVisible('#sp-setup'), { builtIn });
+  await page.fill('#sp-client', '0123456789abcdef0123456789abcdef'); await page.click('#sp-save'); await page.waitForTimeout(300);
+  check('then offers sign-in', await page.isVisible('#sp-signin') && (await page.textContent('#sp-which')).includes('cdef'), null);
+  if (builtIn) {
+    await page.click('#sp-change'); await page.click('#sp-reset'); await page.waitForTimeout(300);
+    check("back to the room's own client id", (await page.textContent('#sp-which')).includes("room's"), null);
+  }
   await page.click('#src-demo'); await page.waitForTimeout(800);
 
   // Swap records: the first sleeve goes home.
@@ -182,7 +189,83 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   await page.mouse.move(640, 400); await page.mouse.down(); await page.mouse.move(760, 380, { steps: 4 }); await page.mouse.up();
   await page.waitForTimeout(400);
   check('dragging looks around without moving', await page.evaluate(() => window.pit.station) === here, null);
+  // Pillows: they lie still in the pit; a tap tosses one, a drag carries one.
+  const poses = () => page.evaluate(() => window.pit.pillows.meshes.map((_, i) => window.pit.pillows.pose(i)));
+  const rest = await poses();
+  check('pillows rest inside the pit', rest.length === 24 && rest.every((p) => Math.hypot(p.x, p.z) < 3 && p.y > -0.7 && p.y < 0.5), rest.length);
+  await page.click('[data-go="pit"]'); await page.waitForTimeout(2500);
+  const onScreen = await page.evaluate(() => window.pit.pillows.meshes.map((_, i) => ({ i, ...window.pit.pillowOnScreen(i), x3: window.pit.pillows.pose(i).x })));
+  const target = onScreen.find((p) => p.x3 < -1.8 && p.x > 200 && p.x < 1080 && p.y > 150 && p.y < 650);
+  const moved = (a, b) => a.some((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y, p.z - b[i].z) > 0.03);
+  const before2 = await poses();
+  await page.mouse.click(target.x, target.y); await page.waitForTimeout(4000);
+  check('tapping a pillow tosses it', moved(await poses(), before2), target);
+  await page.waitForTimeout(3000);
+  // A resting pillow (not the one just tossed: software rendering is slow, so it may
+  // still be in the air) whose middle, on screen, is not hidden behind anything else.
+  const t2 = await page.evaluate((tossed) => window.pit.pillows.meshes.map((_, i) => ({ i, ...window.pit.pillowOnScreen(i) }))
+    .find((p) => p.i !== tossed && window.pit.pillows.pose(p.i).still && p.x > 200 && p.x < 1080 && p.y > 150 && p.y < 650
+      && window.pit.pickAt(p.x, p.y)?.pillow === p.i), target.i);
+  const before3 = await poses();
+  await page.mouse.move(t2.x, t2.y); await page.mouse.down(); await page.mouse.move(t2.x + 90, t2.y - 60, { steps: 5 });
+  await page.waitForTimeout(3500);
+  const held = await page.evaluate(() => window.pit.pillows.held);
+  await page.mouse.up(); await page.waitForTimeout(3000);
+  const after3 = await poses();
+  check('dragging a pillow carries it', held === t2.i && moved([after3[t2.i]], [before3[t2.i]]) && await page.evaluate(() => window.pit.station) === 'pit', { t2, held });
+  // The bar: its pad, the drinks menu, a drink made start to finish.
+  await page.click('[data-go="bar"]'); await page.waitForTimeout(3000);
+  check('bar pad and drinks menu', await page.evaluate(() => window.pit.station) === 'bar' && await page.isVisible('#barpanel') && (await page.locator('#bar-drinks button').count()) === 7, null);
+  await page.click('#bar-drinks button >> nth=0'); await page.waitForTimeout(2500);
+  const bar = await page.evaluate(() => window.pit.bar.state());
+  check('making a drink pours it and shows the recipe', bar.drinks[0] === 'Old Fashioned' && bar.making === null && (await page.locator('#bar-steps li.done').count()) === 4, bar);
+  await shot(page, 'd11_bar');
+  // The cabinet: tap the glass and the doors open.
+  await page.click('[data-go="cabinet"]'); await page.waitForTimeout(3000);
+  const door = await page.evaluate(() => window.pit.cabinetOnScreen());
+  await page.mouse.click(door.x, door.y); await page.waitForTimeout(2500);
+  check('tapping the cabinet glass opens it', await page.evaluate(() => window.pit.cabinet.open), door);
+  await shot(page, 'd12_cabinet');
 });
+
+// Spotify from the front door: Connect, sign in (Spotify's pages are stood in for
+// here), and come straight back in at the turntable with no second knock. On the
+// next visit the room remembers the sign-in.
+await (async () => {
+  const BASE = 'http://127.0.0.1:4173/';
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  await ctx.addInitScript(() => { if (!localStorage.getItem('pit.spotify.clientId')) localStorage.setItem('pit.spotify.clientId', 'fedcba9876543210fedcba9876543210'); });
+  let asked = null;
+  await ctx.route('https://accounts.spotify.com/authorize**', (r) => {
+    asked = new URL(r.request().url());
+    return r.fulfill({ status: 302, headers: { location: `${BASE}?code=test-code&q=lo&tapes=./fixtures/` } });
+  });
+  await ctx.route('https://accounts.spotify.com/api/token', (r) => r.fulfill({
+    status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+    body: JSON.stringify({ access_token: 'test-token', refresh_token: 'test-refresh', expires_in: 3600 }),
+  }));
+  await ctx.route('https://sdk.scdn.co/**', (r) => r.fulfill({ status: 404, body: '' }));
+  await ctx.route('https://api.spotify.com/**', (r) => r.fulfill(r.request().url().endsWith('/me/player')
+    ? { status: 204, headers: { 'access-control-allow-origin': '*' } }
+    : { status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"items":[]}' }));
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(30000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${BASE}?q=lo&tapes=./fixtures/`, { timeout: 60000 });
+  check('front door offers Connect Spotify', await page.isVisible('#door-connect'), null);
+  await page.click('#door-connect');
+  await page.waitForFunction(() => window.pit?.station === 'turntable' && document.getElementById('door').hidden, null, { timeout: 120000 });
+  check('sign-in goes to Spotify with the Client ID', asked?.searchParams.get('client_id') === 'fedcba9876543210fedcba9876543210' && asked?.searchParams.get('code_challenge_method') === 'S256', asked?.search);
+  const back = await page.evaluate(() => ({ url: location.search, token: !!localStorage.getItem('pit.spotify.token'), source: document.getElementById('source-name').textContent }));
+  check('back from Spotify: straight in at the turntable, no second knock', back.token && !back.url.includes('code=') && back.source.startsWith('Spotify'), back);
+  await shot(page, 'd13_spotify_back');
+  await page.reload({ timeout: 60000 });
+  await page.waitForSelector('#knock:not([disabled])', { timeout: 120000 });
+  check('next visit: still connected, just knock', !(await page.isVisible('#door-connect')), null);
+  check('spotify door: no page errors', errors.length === 0, errors);
+  await ctx.close();
+})();
 
 await run('no-cors video host', 'http://127.0.0.1:4173/?tapes=http://127.0.0.1:4174/&q=lo', { width: 1280, height: 800 }, async (page) => {
   await page.click('#knock'); await page.click('[data-go="tv"]'); await page.waitForTimeout(4000);

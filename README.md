@@ -4,12 +4,15 @@ A 1970s living room in the browser. Knock on the front door, sink into the pit, 
 
 **v0.1 (walking skeleton) includes:**
 
-- **Front door and room.** The door has a Knock button. Glowing pads on the floor mark eight places to go (Front door, Pit, TV, Records, Turntable, Fireplace, Window, Lava lamp). Tap one and you walk there at eye height, round the pit rather than over it (`src/nav/path.ts`). Drag anywhere to look around. The button row at the bottom is a backup; keys 1 to 8 work too.
-- **Pit TV.** Clock-synced channels of public-domain Prelinger films from the Internet Archive, with real 1950s commercials in the breaks. Every guest on a channel sees the same second. Tap the screen or the dial to change channels.
+- **Front door and room.** The door has a Knock button, and a Connect Spotify button for anyone not yet signed in. Glowing pads on the floor mark ten places to go (Front door, Pit, TV, Records, Turntable, Fireplace, Window, Lava lamp, Bar, Cabinet). Tap one and you walk there at eye height, round the pit rather than over it (`src/nav/path.ts`). Drag anywhere to look around. The button row at the bottom is a backup; keys 1 to 9 and 0 work too.
+- **Pit TV.** Six clock-synced channels of public-domain film from the Internet Archive: 02 Cartoons (Fleischer Superman, Popeye), 04 Classroom and 07 Tomorrowland (Prelinger), 09 Drive-In (intermission reels), 11 Newsreel (Universal-International stories) and 13 Jukebox (1940s Soundies), with real 1950s commercials in the breaks on the first three. Every guest on a channel sees the same second. Tap the screen or the dial to change channels.
 - **Jukebox (paused).** The code stays in `src/jukebox/`, but the jukebox is out of the room. The turntable is the player.
 - **Record wall.** Three walnut ledges with brass labels. The first two rows are curated in `src/wall/crates.ts` (90s hip hop, 70s soul); the third fills with your saved Spotify albums. Covers are the real album art, fetched from Spotify's public oEmbed endpoint, so they show before sign-in.
 - **Turntable.** Tap a sleeve to take it off the wall, tap it again to read the back, then put it on. The record lands on the platter with grooves sized to each track's length. Drag the needle (or tap a track) to choose where to start, then press Start or the red button. Spotify plays that album from that track, and the needle follows the music inward.
-- **Decor.** Shag carpet, a channel-tufted boucle seat with piped corduroy cushions and throw pillows, a ledgestone rim, a smoked-glass coffee table, ceiling beams, an arc lamp, a ledgestone fireplace with a sunburst mirror, a lava lamp and plants. See `docs/design.md`.
+- **Pillows.** Eighteen back cushions and six throw pillows, each worn its own way (a dent where someone leans, one side faded, now and then a stain), lying where physics settles them (`src/scene/pillow-physics.ts`, cannon-es). Tap one to toss it; drag one to carry it and let go to throw it.
+- **Bar.** A corner cocktail bar: button-tufted vinyl front, walnut top, brass foot rail, swivel stools, a smoked gold-veined mirror and shelves of bottles under two amber pendants. At the Bar pad, pick one of seven classic drinks and it is made on the counter (glass, ice, pour, garnish) while the recipe's steps light up (`src/scene/bar.ts`).
+- **Smoking cabinet.** Walnut, with a brass "21+ ADULTS ONLY" plate. Behind its glass doors: a hookah, tins of shisha, a tobacco jar and pipes on a rack. Tap the glass to open it (`src/scene/cabinet.ts`).
+- **Decor.** Shag carpet, a channel-tufted boucle seat, a ledgestone rim, a smoked-glass coffee table, ceiling beams, an arc lamp, a ledgestone fireplace with a sunburst mirror, a lava lamp and plants. See `docs/design.md`.
 - **Fire.** The firebox plays `public/media/fire.mp4`: real footage of burning logs, cropped and looped by `scripts/make-fire.sh`, laid in with additive blending so its black drops away. The firelight on the room follows the footage's brightness. If the file cannot play, animated flames stand in.
 - **Windows.** The two art-glass windows are real openings: leaded colour round the edge, clear glass in the middle. Outside is a sky dome of the Milky Way (`public/sky/`, made by `scripts/make-sky.py` from ESO's all-sky panorama), a tree line and hills. The sky is turned so the band climbs out of the hills with the bright core low, as on a summer night (`SKY` in `src/scene/outside.ts`). The dome follows the camera, so the stars sit at infinity and the trees shift against the frame.
 - **Lava lamp.** The wax is simulated by heat (`src/scene/lava-sim.ts`): it warms over the bulb, rises, cools under the cap and sinks, clinging at each end until warm or cool enough to let go. It is drawn as one surface (marching cubes) so blobs neck, pinch off and merge.
@@ -30,12 +33,14 @@ Use `127.0.0.1`, not `localhost`. Spotify only accepts loopback IP addresses for
 ## Connect Spotify
 
 1. Open the app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard).
-2. Under **Redirect URIs**, add `http://127.0.0.1:5173/`. When the site is deployed, also add its address, for example `https://pit.example.com/`.
+2. Under **Redirect URIs**, add `http://127.0.0.1:5173/` and the live address, `https://conversation-pit.vercel.app/`. They must match exactly, trailing slash included.
 3. Under **APIs used**, enable both **Web API** and **Web Playback SDK**.
 4. Under **User Management**, add each guest's Spotify email. Development mode allows at most five users, and each one needs Premium.
-5. Copy the app's **Client ID**. Either paste it into the Turntable panel (Sound, Spotify tab), or put it in `.env.local` as `VITE_SPOTIFY_CLIENT_ID=...`.
+5. Copy the app's **Client ID** into `src/music/client-id.ts` (`ROOM_CLIENT_ID`). That is the room's own ID, used by everyone. A build can override it with `VITE_SPOTIFY_CLIENT_ID=...` in `.env.local`, and anyone can paste a different one on their own device (Turntable, Sound, Spotify tab, "Use a different Client ID"). Changing the ID signs that device out, since a sign-in belongs to one app.
 
-**Never put the client secret in this project.** Sign-in uses PKCE, which needs only the Client ID.
+**Never put the client secret in this project.** Sign-in uses PKCE, which needs only the Client ID. The Client ID itself is public: it is part of every sign-in link.
+
+Sign-in starts at the front door (**Connect Spotify first**), so the trip to Spotify's page never takes anyone out of the room: they come back in at the turntable without knocking again, and the sound comes on with their first tap. After that the device stays signed in (the refresh token is kept in the browser), so the next visit is just a knock. Each web address keeps its own sign-in, so a preview link needs its own.
 
 If the in-page player cannot start on a device, the turntable switches to remote mode: it controls the Spotify app the guest already has open.
 
@@ -54,7 +59,11 @@ src/
   scene/room.ts           room geometry and the station table
   tv/                     channels, schedule (tested), Archive lookup, TV player
   vinyl.ts                the record ritual: pick, flip, put on, needle, start, follow
-  scene/decor.ts          cushions, fireplace, arc lamp, lava lamp, hi-fi, plants
+  scene/decor.ts          fireplace, arc lamp, hi-fi, plants
+  scene/pillows.ts        the loose cushions: worn meshes on physics bodies
+  scene/pillow-physics.ts the pit as physics, tossing and carrying (tested)
+  scene/bar.ts            the corner bar and its drinks
+  scene/cabinet.ts        the smoking cabinet
   scene/materials.ts      texture sets, true-scale PBR surfaces, quality levels
   scene/upholstery.ts     pillows, seat cushions, tufted seat back, piping (tested)
   scene/woods.ts          the four woods and their finishes
@@ -64,7 +73,8 @@ src/
   wall/record-wall.ts     ledges, plaques and sleeves
   turntable/              turntable model, groove maths (tested), sleeve and label textures
   jukebox/panel.ts        paused
-  music/                  MusicSource interface, Spotify (PKCE + SDK + remote mode), demo synth
+  music/                  MusicSource interface, Spotify (PKCE + SDK + remote mode), demo synth;
+                          client-id.ts holds the room's own Spotify Client ID
   ui/                     styles and the Sound controls
 scripts/                  smoke test, local test server, test-tape generator, texture baker
 public/tex/               baked textures (scripts/make-textures.py; numpy + Pillow)

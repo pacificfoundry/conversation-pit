@@ -8,6 +8,55 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  */
 
 /**
+ * Make one pillow its own: where it has been leaned on, how full it still is, a
+ * slight bend from being stacked, and the marks of use in its colour (pile crushed
+ * lighter where people lean, a faded side, a stain or two). Works on a copy of a
+ * pillowGeometry(w, h, d); adds a vertex colour for the fabric to multiply.
+ */
+export function wearPillow(base: THREE.BufferGeometry, w: number, h: number, d: number, seed: number): THREE.BufferGeometry {
+  const g = base.clone();
+  let s = (seed * 2654435761) >>> 0;
+  const r = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const p = g.attributes.position as THREE.BufferAttribute;
+  // Front dent (where a back rests), a lighter one behind, fullness, bend.
+  const dents = [
+    { x: (r() - 0.5) * 0.9, y: (r() - 0.5) * 0.9, k: 0.08 + r() * 0.2, s: 2 + r() * 3 },
+    { x: (r() - 0.5) * 0.9, y: (r() - 0.5) * 0.9, k: 0.03 + r() * 0.08, s: 3 + r() * 3 },
+  ];
+  const puff = 0.84 + r() * 0.22;
+  const bendXY = (r() - 0.5) * 0.05, bendX = (r() - 0.5) * 0.04, bendY = (r() - 0.5) * 0.03;
+  const lump = { x: (r() - 0.5) * 1.2, y: (r() - 0.5) * 1.2, k: 0.05 + r() * 0.08 };
+  const fade = { a: r() * Math.PI * 2, k: 0.08 + r() * 0.1 };
+  const stains = Array.from({ length: r() < 0.6 ? 1 + Math.floor(r() * 2) : 0 }, () => ({ x: (r() - 0.5) * 1.4, y: (r() - 0.5) * 1.4, rad: 0.04 + r() * 0.08, k: 0.16 + r() * 0.14, front: r() < 0.75 }));
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i); let z = p.getZ(i);
+    const nx = (2 * x) / w, ny = (2 * y) / h;
+    const front = z > 0.002, back = z < -0.002;
+    if (front || back) {
+      const dn = dents[front ? 0 : 1];
+      z *= puff * (1 - dn.k * Math.exp(-((nx - dn.x) ** 2 + (ny - dn.y) ** 2) * dn.s)) * (1 + lump.k * Math.exp(-((nx - lump.x) ** 2 + (ny - lump.y) ** 2) * 4));
+    }
+    z += d * (bendXY * nx * ny * 4 + bendX * nx * nx * 3 + bendY * ny * ny * 3);
+    p.setZ(i, z);
+    // Colour: faded towards one side, crushed lighter at the dent, stains darker.
+    let c = 1 + fade.k * (Math.cos(fade.a) * nx + Math.sin(fade.a) * ny) * 0.5;
+    if (front) c *= 1 + 0.12 * Math.exp(-((nx - dents[0].x) ** 2 + (ny - dents[0].y) ** 2) * dents[0].s);
+    for (const st of stains) {
+      if (st.front !== front || !(front || back)) continue;
+      const dd = Math.hypot((nx - st.x) * w / 2, (ny - st.y) * h / 2) / st.rad;
+      // A ring a little darker than the middle, as a dried spill leaves.
+      c *= 1 - st.k * Math.exp(-dd * dd * 2) - st.k * 0.6 * Math.exp(-((dd - 0.9) ** 2) * 18);
+    }
+    // Stains brown a little as they darken; fading leaves the hue alone.
+    col[i * 3] = c; col[i * 3 + 1] = c < 1 ? c * (0.99 - (1 - c) * 0.1) : c; col[i * 3 + 2] = c < 1 ? c * (0.97 - (1 - c) * 0.3) : c;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
  * A knife-edge pillow w x h, d thick at the middle, facing +z. The two faces meet
  * at a seam (sides pulled in slightly, as stuffing does) covered by piping.
  * Groups: 0 = fabric, 1 = piping.

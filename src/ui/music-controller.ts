@@ -1,7 +1,7 @@
 import type { MusicSource, PlayerState, PlaylistInfo } from '../music/source';
 import { DemoSource } from '../music/demo';
 import { SpotifySource } from '../music/spotify';
-import { beginSignIn, clientId, isSignedIn, redirectUri, setClientId, signOut } from '../music/spotify-auth';
+import { beginSignIn, builtInClientId, clientId, isClientId, isSignedIn, redirectUri, resetClientId, setClientId, signOut, typedClientId } from '../music/spotify-auth';
 
 /**
  * Owns the current music source (Spotify or demo) and the "Sound" controls on
@@ -21,12 +21,20 @@ function savedKind(): SourceKind {
   return isSignedIn() ? 'spotify' : 'demo';
 }
 
+/** Go to Spotify to sign in (from the front door or the turntable); the room comes back on Spotify. */
+export async function connectSpotify(): Promise<void> {
+  try { localStorage.setItem(KEY, 'spotify'); } catch { /* private mode */ }
+  await beginSignIn();
+}
+
 export class MusicController {
   kind: SourceKind = savedKind();
   source?: MusicSource;
   /** The account's saved albums, for the wall's last row. */
   saved: PlaylistInfo[] = [];
   private unlocked = false;
+  /** Showing the box to paste a different Client ID. */
+  private editingId = false;
   private stateListeners: ((s: PlayerState, name: string) => void)[] = [];
   private readyListeners: ((src: MusicSource | undefined) => void)[] = [];
 
@@ -34,14 +42,23 @@ export class MusicController {
     $('src-spotify').addEventListener('click', () => { void this.use('spotify'); });
     $('src-demo').addEventListener('click', () => { void this.use('demo'); });
     $('sp-redirect').textContent = redirectUri();
-    $<HTMLInputElement>('sp-client').value = clientId();
+    $<HTMLInputElement>('sp-client').value = typedClientId();
     $('sp-save').addEventListener('click', () => {
       const v = $<HTMLInputElement>('sp-client').value.trim();
-      if (!/^[0-9a-f]{32}$/i.test(v)) { this.status('That does not look like a Client ID (32 letters and digits).'); return; }
+      if (!isClientId(v)) { this.status('That does not look like a Client ID (32 letters and digits).'); return; }
+      this.editingId = false;
+      this.status('');
       setClientId(v);
-      this.render();
+      void this.use('spotify');
     });
-    $('sp-login').addEventListener('click', () => { void beginSignIn(); });
+    $('sp-reset').addEventListener('click', () => {
+      this.editingId = false;
+      $<HTMLInputElement>('sp-client').value = '';
+      resetClientId();
+      void this.use('spotify');
+    });
+    $('sp-change').addEventListener('click', () => { this.editingId = true; this.render(); $('sp-client').focus(); });
+    $('sp-login').addEventListener('click', () => { void connectSpotify(); });
     $('sp-logout').addEventListener('click', () => { signOut(); void this.use('demo'); });
     $<HTMLInputElement>('vol').addEventListener('input', (e) => {
       void this.source?.setVolume(Number((e.target as HTMLInputElement).value));
@@ -118,9 +135,15 @@ export class MusicController {
     $('source-name').textContent = sp ? (isSignedIn() ? 'Spotify' : 'Spotify (not connected)') : 'Demo music';
     const hasId = !!clientId();
     const signed = isSignedIn();
-    $('sp-setup').hidden = !(sp && !hasId);
-    $('sp-signin').hidden = !(sp && hasId && !signed);
-    $('sp-logout').hidden = !(sp && signed);
+    const editing = sp && (!hasId || this.editingId);
+    const typed = typedClientId();
+    $('sp-setup').hidden = !editing;
+    $('sp-reset').hidden = !(builtInClientId() && (typed || this.editingId));
+    $('sp-signin').hidden = !(sp && hasId && !signed && !editing);
+    $('sp-logout').hidden = !(sp && signed && !editing);
+    $('sp-change').hidden = !(sp && hasId && !editing);
+    $('sp-which').textContent = !hasId ? '' : typed ? `Using your Client ID (…${typed.slice(-4)}) on this device.` : "Using the room's Client ID.";
+    $('sp-which').hidden = !(sp && hasId && !editing);
     ($('source') as HTMLDetailsElement).open = sp && !(hasId && signed);
   }
 }

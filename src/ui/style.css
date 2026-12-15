@@ -41,6 +41,13 @@ button, input { font: inherit; }
 }
 #knock:active { transform: translateY(2px); box-shadow: 0 1px 0 #8a5a10; }
 #knock:disabled { opacity: .75; cursor: progress; }
+#door-spotify { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(40,20,8,.25); }
+#door-spotify p { margin: 8px 0 0; }
+#door-connect {
+  padding: 9px 20px; border: 2px solid var(--ink); border-radius: 999px; cursor: pointer;
+  background: transparent; color: var(--ink); font-weight: 700; letter-spacing: .04em;
+}
+#door-connect:hover { background: rgba(40,20,8,.12); }
 .fine { font-size: 12px; opacity: .8; }
 
 /* HUD */
@@ -120,3 +127,12 @@ button.link { background: none; border: 0; padding: 6px 0; color: var(--amber); 
 @media (prefers-reduced-motion: reduce) {
   #door { transition: none; }
 }
+
+#bar-drinks { margin: 10px 0 4px; }
+#bar-drinks button { padding: 7px 10px; }
+#bar-drinks button[aria-pressed="true"] { background: var(--amber); color: var(--ink); border-color: var(--amber); }
+#bar-steps { margin: 10px 0 0; padding-left: 20px; }
+#bar-steps li { margin: 0 0 6px; opacity: .45; transition: opacity .3s; }
+#bar-steps li.now { opacity: 1; color: var(--amber); }
+#bar-steps li.done { opacity: .85; }
+#nav button { white-space: nowrap; }
