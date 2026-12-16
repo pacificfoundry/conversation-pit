@@ -29,7 +29,8 @@ describe('pillows in the pit', () => {
     p.toss(20);
     let peak = before.y;
     for (let t = 0; t < 0.6; t += 1 / 60) { p.step(1 / 60); peak = Math.max(peak, p.pose(20).y); }
-    expect(peak - before.y).toBeGreaterThan(0.2);
+    expect(peak - before.y).toBeGreaterThan(0.08); // a flop, not a launch
+    expect(peak - before.y).toBeLessThan(0.3);
     for (let t = 0; t < 8; t += 1 / 60) p.step(1 / 60);
     const after = p.pose(20);
     expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(0.05);
@@ -59,5 +60,21 @@ describe('pillows in the pit', () => {
     p.bodies[0].position.set(20, 1, 0);
     p.step(1 / 60);
     expect(Math.hypot(p.pose(0).x, p.pose(0).z)).toBeLessThan(PIT.wall);
+  });
+  it('lie still on a real screen, where frame times wobble', () => {
+    // 60 Hz with a millisecond of wobble and the odd dropped frame, then 144 Hz.
+    for (const frame of [(k: number) => (k % 9 === 0 ? 0.0334 : 1 / 60 + Math.sin(k * 1.7) * 0.001), () => 1 / 144]) {
+      const p = build();
+      p.settle(4);
+      const start = p.bodies.map((_, i) => p.pose(i));
+      let fastest = 0;
+      for (let k = 1, t = 0; t < 20; k++) {
+        const dt = frame(k); p.step(dt); t += dt;
+        for (const b of p.bodies) fastest = Math.max(fastest, b.velocity.length());
+      }
+      const moved = Math.max(...p.bodies.map((_, i) => { const a = start[i], b = p.pose(i); return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z); }));
+      expect(moved).toBeLessThan(0.1); // a slumped cushion may still creep a few centimetres
+      expect(fastest).toBeLessThan(0.5);
+    }
   });
 });

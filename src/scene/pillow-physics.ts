@@ -47,6 +47,10 @@ export class PitPhysics {
   private slick = new CANNON.Material('slick');
   private airborne: number[] = [];
   private rand: () => number;
+  /** Frame time not yet simulated: the world only ever steps a whole STEP. */
+  private acc = 0;
+  private tmpP = new CANNON.Vec3();
+  private tmpQ = new CANNON.Quaternion();
 
   constructor(gap: number, seed = 7) {
     let s = seed >>> 0;
@@ -118,14 +122,22 @@ export class PitPhysics {
     this.hand.velocity.set((this.handTarget.x - p.x) * k / dt, (this.handTarget.y - p.y) * k / dt, (this.handTarget.z - p.z) * k / dt);
   }
 
+  /**
+   * Advance by one frame's time. The world always steps exactly STEP and carries the
+   * remainder to the next frame: a short leftover step makes the contact solver push
+   * resting pillows apart hard (it corrects overlap over one step), and on a real
+   * screen, where frame times wobble, that set them hopping. Poses are blended
+   * between the last two steps so motion stays smooth on fast screens.
+   */
   step(dt: number): void {
-    let left = Math.min(dt, 0.1);
-    while (left > 1e-4) {
-      const h = Math.min(STEP, left);
-      this.moveHand(h);
-      this.world.step(h);
-      left -= h;
+    this.acc += Math.min(dt, 0.1);
+    let n = 0;
+    while (this.acc >= STEP && n < 6) {
+      this.moveHand(STEP);
+      this.world.step(STEP);
+      this.acc -= STEP; n++;
     }
+    if (this.acc >= STEP) this.acc = 0; // too far behind: let it go rather than spiral
     for (let i = 0; i < this.bodies.length; i++) {
       const b = this.bodies[i];
       if (this.airborne[i] > 0 && (this.airborne[i] -= dt) <= 0) b.material = this.fabric;
@@ -141,18 +153,19 @@ export class PitPhysics {
     const b = this.bodies[i], s = this.homes[i];
     if (i === this.heldIndex) this.release();
     b.position.set(...s.pos); b.quaternion.set(...s.quat);
+    b.previousPosition.copy(b.position); b.previousQuaternion.copy(b.quaternion);
     b.velocity.setZero(); b.angularVelocity.setZero(); b.wakeUp();
   }
 
-  /** A tap: the pillow hops, turns over and lands a little way towards the middle of the pit. */
+  /** A tap: the pillow flops over, a little way towards the middle of the pit. */
   toss(i: number): void {
     const b = this.bodies[i]; if (!b) return;
     const r = this.rand;
     const len = Math.hypot(b.position.x, b.position.z) || 1;
-    const ang = (r() - 0.5) * 1.2, sp = 0.5 + r() * 0.9;
+    const ang = (r() - 0.5) * 0.8, sp = 0.35 + r() * 0.35;
     const ux = -b.position.x / len, uz = -b.position.z / len;
-    b.velocity.set((ux * Math.cos(ang) - uz * Math.sin(ang)) * sp, 2.3 + r() * 1.1, (ux * Math.sin(ang) + uz * Math.cos(ang)) * sp);
-    b.angularVelocity.set((r() - 0.5) * 12, (r() - 0.5) * 6, (r() - 0.5) * 12);
+    b.velocity.set((ux * Math.cos(ang) - uz * Math.sin(ang)) * sp, 1.3 + r() * 0.4, (ux * Math.sin(ang) + uz * Math.cos(ang)) * sp);
+    b.angularVelocity.set((r() - 0.5) * 5, (r() - 0.5) * 2, (r() - 0.5) * 5);
     b.material = this.slick; this.airborne[i] = 0.2;
     b.wakeUp();
   }
@@ -189,7 +202,11 @@ export class PitPhysics {
 
   pose(i: number): PillowPose {
     const b = this.bodies[i];
-    return { x: b.position.x, y: b.position.y, z: b.position.z, qx: b.quaternion.x, qy: b.quaternion.y, qz: b.quaternion.z, qw: b.quaternion.w, still: b.sleepState === CANNON.Body.SLEEPING || (b.velocity.length() < 0.02 && b.angularVelocity.length() < 0.05) };
+    // Between the last two steps, by how far this frame is into the next one.
+    const t = Math.min(1, this.acc / STEP), p = this.tmpP, q = this.tmpQ;
+    b.previousPosition.lerp(b.position, t, p);
+    b.previousQuaternion.slerp(b.quaternion, t, q); q.normalize();
+    return { x: p.x, y: p.y, z: p.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w, still: b.sleepState === CANNON.Body.SLEEPING || (b.velocity.length() < 0.02 && b.angularVelocity.length() < 0.05) };
   }
 }
 

@@ -50,9 +50,9 @@ export function buildPillows(scene: THREE.Scene, gap: number): Pillows {
   }
   const sync = () => {
     meshes.forEach((m, i) => {
-      const b = physics.bodies[i];
-      m.position.set(b.position.x, b.position.y, b.position.z);
-      m.quaternion.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+      const p = physics.pose(i);
+      m.position.set(p.x, p.y, p.z);
+      m.quaternion.set(p.qx, p.qy, p.qz, p.qw);
     });
   };
   // Let them fall into place before anyone comes in.
