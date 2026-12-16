@@ -99,7 +99,8 @@ export class PitPhysics {
       mass: spec.mass, material: this.fabric,
       // Pillows are draggy: they slump and settle instead of skidding or spinning on.
       linearDamping: 0.32, angularDamping: 0.55,
-      sleepSpeedLimit: 0.06, sleepTimeLimit: 0.5,
+      // Settled pillows go to sleep: below this speed they stop being simulated, so no twitching.
+      sleepSpeedLimit: 0.1, sleepTimeLimit: 0.5,
     });
     // A knife-edge pillow is thinner at its edges than its middle: collide as a box
     // a little under the full thickness.

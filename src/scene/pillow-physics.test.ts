@@ -75,6 +75,7 @@ describe('pillows in the pit', () => {
       const moved = Math.max(...p.bodies.map((_, i) => { const a = start[i], b = p.pose(i); return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z); }));
       expect(moved).toBeLessThan(0.1); // a slumped cushion may still creep a few centimetres
       expect(fastest).toBeLessThan(0.5);
+      expect(p.bodies.every((_, i) => p.pose(i).still)).toBe(true);
     }
   });
 });
