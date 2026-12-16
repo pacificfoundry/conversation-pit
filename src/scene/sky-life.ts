@@ -41,6 +41,26 @@ export function moonPlace(date: Date): { bearing: number; height: number } {
   return { bearing: (p - 0.5) * 0.62, height: 0.24 + 0.24 * Math.sin(Math.PI * p) };
 }
 
+// ---------- the window show (pure, tested) ----------
+
+export type SkyEvent = 'star' | 'shower' | 'crows' | 'owl' | 'plane';
+
+/**
+ * What happens next while someone sits at the window: something every few seconds,
+ * shooting stars most often, never the same thing twice running (bar a lone star),
+ * a plane or a meteor shower now and then. `r` is a 0..1 random source.
+ */
+export function nextSkyEvent(prev: SkyEvent | null, r: () => number): { event: SkyEvent; wait: number } {
+  const table: [SkyEvent, number][] = [['star', 0.36], ['crows', 0.24], ['owl', 0.14], ['plane', 0.14], ['shower', 0.12]];
+  const pool = table.filter(([e]) => e !== prev || e === 'star');
+  const total = pool.reduce((a, [, w]) => a + w, 0);
+  let x = r() * total, event: SkyEvent = pool[0][0];
+  for (const [e, w] of pool) { if ((x -= w) <= 0) { event = e; break; } }
+  // Long events (a plane crossing) leave a longer gap before the next.
+  const wait = (event === 'plane' ? 9 : event === 'shower' ? 7 : 4) + r() * 5;
+  return { event, wait };
+}
+
 // ---------- drawing ----------
 
 /** A grey moon: bright highlands, darker seas, a few rayed craters. */
@@ -104,6 +124,40 @@ function owlFrames(): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
+/** A crow from the side, beak to the right, in four wingbeat frames side by side. */
+function crowFrames(): THREE.CanvasTexture {
+  const W = 256, H = 160, c = document.createElement('canvas'); c.width = W * 4; c.height = H;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#040507';
+  // Wing up, level, down, level: the far wing is the same shape, a little behind.
+  [1, 0.15, -0.85, 0.15].forEach((lift, i) => {
+    const ox = W * i, cy = H / 2 + 6;
+    const wing = (dx: number, scale: number) => {
+      const rootX = ox + 128 + dx, rootY = cy - 4;
+      const tipX = rootX - 34 * scale, tipY = rootY - lift * 62 * scale;
+      g.beginPath(); g.moveTo(rootX + 18, rootY);
+      g.quadraticCurveTo(rootX + 6, rootY - lift * 40 * scale, tipX + 10, tipY);
+      // Five spread primaries ("fingers") at the tip, then the trailing edge back to the body.
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 4 - 0.5) * 0.9, len = 16 * scale;
+        const bx = tipX + 6 - k * 5, by = tipY + k * 4 * Math.sign(lift || 1);
+        g.lineTo(bx - Math.cos(a) * len, by - Math.sin(a) * len * Math.sign(lift || 1));
+        g.lineTo(bx - 2, by + 3 * Math.sign(lift || 1));
+      }
+      g.quadraticCurveTo(rootX - 14, rootY + lift * 8, rootX - 22, rootY + 4);
+      g.closePath(); g.fill();
+    };
+    g.globalAlpha = 0.85; wing(10, 0.8); g.globalAlpha = 1;
+    // Body, head and heavy beak, wedge tail.
+    g.beginPath(); g.ellipse(ox + 128, cy, 44, 13, -0.05, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(ox + 170, cy - 6, 11, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.moveTo(ox + 178, cy - 11); g.lineTo(ox + 198, cy - 4); g.lineTo(ox + 178, cy - 1); g.fill();
+    g.beginPath(); g.moveTo(ox + 90, cy - 6); g.lineTo(ox + 52, cy - 12); g.lineTo(ox + 50, cy + 8); g.lineTo(ox + 90, cy + 6); g.fill();
+    wing(0, 1);
+  });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
 const CLOUD_FRAG = /* glsl */ `
 varying vec3 vDir;
 uniform float uTime, uCover, uMoonLight, uOctaves;
@@ -156,6 +210,13 @@ export interface SkyLife {
   /** For tests and pictures: a shooting star or an owl now, from part-way through (0 to 1). */
   shootNow(k?: number, hold?: boolean): void;
   owlNow(k?: number): void;
+  crowsNow(k?: number): void;
+  planeNow(k?: number): void;
+  showerNow(): void;
+  readonly crows: number;
+  readonly planes: number;
+  /** The last thing the window show put on, for tests. */
+  readonly lastEvent: SkyEvent | null;
   readonly moon: { lit: number; waxing: boolean; bearing: number; height: number };
   readonly stars: number;
   readonly owls: number;
@@ -188,21 +249,25 @@ export function buildSkyLife(out: THREE.Vector3, quality: 'hi' | 'lo', now = () 
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture([[0, 'rgba(220,226,240,.5)'], [0.15, 'rgba(200,210,230,.18)'], [1, 'rgba(180,190,220,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   halo.scale.setScalar(9); halo.renderOrder = -9.75; halo.raycast = () => {}; group.add(halo);
 
-  // A shooting star: a short bright streak with a fading tail.
-  const streakGeo = new THREE.BufferGeometry();
-  streakGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(12), 3));
-  streakGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 0, 1, 1], 2));
-  streakGeo.setIndex([0, 2, 1, 2, 3, 1]);
+  // Shooting stars: short bright streaks with fading tails. A small pool, so a
+  // meteor shower can have several in the sky at once.
   const streakTex = (() => {
     const c = document.createElement('canvas'); c.width = 256; c.height = 16; const g = c.getContext('2d')!;
     const gr = g.createLinearGradient(0, 0, 256, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(200,220,255,.35)'); gr.addColorStop(0.92, 'rgba(235,242,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,1)');
     g.fillStyle = gr; g.fillRect(0, 3, 256, 10);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   })();
-  const streakMat = new THREE.MeshBasicMaterial({ map: streakTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity: 0 });
-  const streak = new THREE.Mesh(streakGeo, streakMat);
-  streak.frustumCulled = false; streak.renderOrder = -9.6; streak.raycast = () => {}; group.add(streak);
-  let shot: { a: THREE.Vector3; b: THREE.Vector3; t: number; dur: number; hold: boolean } | null = null;
+  interface Shot { a: THREE.Vector3; b: THREE.Vector3; t: number; dur: number; hold: boolean; width: number; delay: number }
+  const streaks = Array.from({ length: 5 }, () => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(12), 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 0, 1, 1], 2));
+    geo.setIndex([0, 2, 1, 2, 3, 1]);
+    const mat = new THREE.MeshBasicMaterial({ map: streakTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity: 0 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false; mesh.renderOrder = -9.6; mesh.raycast = () => {}; group.add(mesh);
+    return { geo, mat, shot: null as Shot | null };
+  });
   let nextShot = 4 + r() * 10, stars = 0;
 
   // The owl: a silhouette that flies past, in front of the trees.
@@ -212,15 +277,75 @@ export function buildSkyLife(out: THREE.Vector3, quality: 'hi' | 'lo', now = () 
   let flight: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; flap: number } | null = null;
   let nextOwl = 30 + r() * 40, owls = 0;
 
-  const camPos = new THREE.Vector3(), tmp = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  // Crows: a loose string of two to five, flapping steadily, crossing against the moonlit sky.
+  const crowBase = crowFrames();
+  const crowBirds = Array.from({ length: 5 }, () => {
+    const tex = crowBase.clone(); tex.repeat.set(0.25, 1); tex.needsUpdate = true;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.78), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, alphaTest: 0.05, toneMapped: false }));
+    m.renderOrder = -7.4; m.visible = false; m.raycast = () => {}; group.add(m);
+    return { m, tex, lag: 0, rise: 0, beat: 0, phase: 0 };
+  });
+  let flock: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; n: number } | null = null;
+  let crows = 0;
+
+  // A plane, very high and far: a red beacon and a white strobe, crossing slowly.
+  const dot = (col: string) => radialTexture([[0, col], [0.2, col.replace(/[\d.]+\)$/, '.5)')], [1, 'rgba(0,0,0,0)']]);
+  const beacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot('rgba(255,70,50,1)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  const strobe = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot('rgba(240,245,255,1)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  for (const s of [beacon, strobe]) { s.renderOrder = -9.55; s.visible = false; s.raycast = () => {}; group.add(s); }
+  let plane: { b0: number; b1: number; h: number; t: number; dur: number } | null = null;
+  let planes = 0;
+
+  // Stars that twinkle over the photograph's own (which hold still).
+  const twinkleN = quality === 'hi' ? 260 : 140;
+  const tw = new Float32Array(twinkleN * 3), seed = new Float32Array(twinkleN);
+  for (let i = 0, v = new THREE.Vector3(); i < twinkleN; i++) {
+    dirOf((r() - 0.5) * 1.3, 0.12 + r() ** 0.8 * 0.9, v).multiplyScalar(40);
+    tw[i * 3] = v.x; tw[i * 3 + 1] = v.y; tw[i * 3 + 2] = v.z; seed[i] = r();
+  }
+  const twGeo = new THREE.BufferGeometry();
+  twGeo.setAttribute('position', new THREE.BufferAttribute(tw, 3));
+  twGeo.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+  const twU = { uTime: { value: 0 }, uScale: { value: 1 } };
+  const twinkle = new THREE.Points(twGeo, new THREE.ShaderMaterial({
+    uniforms: twU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute float seed; varying float vA; varying vec3 vC; uniform float uTime, uScale;
+      void main() {
+        float s = seed * 97.0;
+        vA = (0.25 + 0.75 * seed) * (0.55 + 0.45 * sin(uTime * (1.5 + seed * 4.0) + s) * sin(uTime * (0.7 + seed * 2.3) + s * 1.7));
+        vC = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.9, 0.75), fract(s));
+        gl_PointSize = (1.2 + 2.2 * seed * seed) * uScale;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `varying float vA; varying vec3 vC;
+      void main() { float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(vC * vA * smoothstep(0.5, 0.0, d), 1.0); }`,
+  }));
+  twinkle.renderOrder = -9.65; twinkle.frustumCulled = false; twinkle.raycast = () => {}; group.add(twinkle);
+
+  // The window show: while someone sits at the window, something happens every few seconds.
+  let showWait = 0, lastEvent: SkyEvent | null = null, wasAtWindow = false;
+
+  const camPos = new THREE.Vector3(), tmp = new THREE.Vector3(), a2 = new THREE.Vector3(), b2 = new THREE.Vector3();
   let moonInfo = { lit: 0, waxing: true, bearing: 0, height: 0 };
 
-  const launchStar = (k = 0, hold = false) => {
-    const bearing = (r() - 0.5) * 0.7, height = 0.3 + r() * 0.35, ang = (r() - 0.5) * 1.6 + (r() < 0.5 ? 0 : Math.PI);
-    dirOf(bearing, height, a);
-    dirOf(bearing + Math.cos(ang) * 0.4, height - Math.abs(Math.sin(ang)) * 0.25 - 0.06, b);
+  const launchStar = (k = 0, hold = false, delay = 0, radiant?: { bearing: number; height: number }) => {
+    const slot = streaks.find((s) => !s.shot) ?? streaks[0];
+    const bearing = radiant ? radiant.bearing + (r() - 0.5) * 0.5 : (r() - 0.5) * 0.7;
+    const height = radiant ? radiant.height - r() * 0.2 : 0.3 + r() * 0.35;
+    const ang = radiant ? Math.atan2(height - radiant.height, bearing - radiant.bearing) : (r() - 0.5) * 1.6 + (r() < 0.5 ? 0 : Math.PI);
+    const A = dirOf(bearing, height, new THREE.Vector3());
+    const B = radiant
+      ? dirOf(bearing + Math.cos(ang) * 0.35, height + Math.sin(ang) * 0.35 - 0.05, new THREE.Vector3())
+      : dirOf(bearing + Math.cos(ang) * 0.4, height - Math.abs(Math.sin(ang)) * 0.25 - 0.06, new THREE.Vector3());
     const dur = 0.7 + r() * 0.6;
-    shot = { a: a.clone(), b: b.clone(), t: k * dur, dur, hold }; stars++;
+    // One in eight is a fireball: wider and brighter, a little slower.
+    const big = !radiant && r() < 0.125;
+    slot.shot = { a: A, b: B, t: k * dur, dur: big ? dur * 1.5 : dur, hold, width: big ? 0.22 : 0.11, delay }; stars++;
+  };
+  const launchShower = () => {
+    const radiant = { bearing: (r() - 0.5) * 0.4, height: 0.7 + r() * 0.15 };
+    const n = 3 + Math.floor(r() * 3);
+    for (let i = 0; i < n; i++) launchStar(0, false, i * (0.35 + r() * 0.6), radiant);
   };
   const launchOwl = (k = 0) => {
     // Across the view, 14 to 20 m out, a few metres above the ground.
@@ -230,14 +355,42 @@ export function buildSkyLife(out: THREE.Vector3, quality: 'hi' | 'lo', now = () 
     const dur = 3.6 + r() * 1.6;
     flight = { from, to, t: k * dur, dur, flap: 0 }; owls++;
   };
+  const launchCrows = (k = 0) => {
+    // Higher than the owl and against the sky, 18 to 26 m out.
+    const dist = 18 + r() * 8, side = r() < 0.5 ? -1 : 1, hgt = 7 + r() * 4;
+    const base = new THREE.Vector3().copy(out).multiplyScalar(dist);
+    const from = base.clone().addScaledVector(right, -side * 13).setY(hgt), to = base.clone().addScaledVector(right, side * 13).setY(hgt + (r() - 0.3) * 3);
+    const n = 2 + Math.floor(r() * 4), dur = 6 + r() * 3;
+    crowBirds.forEach((c, i) => { c.lag = i === 0 ? 0 : i * (0.05 + r() * 0.05); c.rise = (r() - 0.5) * 1.6; c.beat = 3.4 + r() * 0.8; c.phase = r() * 4; c.m.visible = false; });
+    flock = { from, to, t: k * dur, dur, n }; crows++;
+  };
+  const launchPlane = (k = 0) => {
+    const side = r() < 0.5 ? -1 : 1, h = 0.32 + r() * 0.3;
+    const dur = 26 + r() * 12;
+    plane = { b0: -side * 0.75, b1: side * 0.75, h, t: k * dur, dur }; planes++;
+  };
+  const run = (e: SkyEvent) => {
+    lastEvent = e;
+    if (e === 'star') launchStar();
+    else if (e === 'shower') launchShower();
+    else if (e === 'crows') { if (!flock) launchCrows(); else launchStar(); }
+    else if (e === 'owl') { if (!flight) launchOwl(); else launchStar(); }
+    else if (!plane) launchPlane(); else launchStar();
+  };
 
   return {
     group,
     shootNow: (k, hold) => launchStar(k, hold),
     owlNow: (k) => launchOwl(k),
+    crowsNow: (k) => launchCrows(k),
+    planeNow: (k) => launchPlane(k),
+    showerNow: () => launchShower(),
     get moon() { return moonInfo; },
     get stars() { return stars; },
     get owls() { return owls; },
+    get crows() { return crows; },
+    get planes() { return planes; },
+    get lastEvent() { return lastEvent; },
     tick(camera, dt, atWindow) {
       camera.getWorldPosition(camPos);
       const date = now();
@@ -255,33 +408,48 @@ export function buildSkyLife(out: THREE.Vector3, quality: 'hi' | 'lo', now = () 
       halo.position.copy(moon.position);
       (halo.material as THREE.SpriteMaterial).opacity = 0.15 + 0.85 * lit;
       halo.visible = lit > 0.04;
-      // Clouds drift; the moon lights them as bright as it is.
+      // Clouds drift (a little quicker while you watch, so they slide across the moon);
+      // the moon lights them as bright as it is.
       clouds.position.copy(camPos);
-      cloudU.uTime.value += dt;
+      cloudU.uTime.value += dt * (atWindow ? 1.8 : 1);
       cloudU.uMoon.value.copy(md);
       cloudU.uMoonLight.value = 0.25 + 0.75 * lit;
-      // Shooting stars: every so often, more often if you are at the window looking.
-      nextShot -= dt;
-      if (nextShot <= 0 && !shot) { launchStar(0); nextShot = atWindow ? 7 + r() * 14 : 20 + r() * 40; }
-      if (shot) {
+      // Twinkling stars ride with the camera like the rest of the sky.
+      twinkle.position.copy(camPos);
+      twU.uTime.value += dt;
+      twU.uScale.value = Math.min(2, window.devicePixelRatio || 1);
+
+      // The window show: something soon after you sit down, then every few seconds.
+      if (atWindow && !wasAtWindow) showWait = 1.2 + r() * 1.3;
+      wasAtWindow = atWindow;
+      if (atWindow) {
+        showWait -= dt;
+        if (showWait <= 0) { const n = nextSkyEvent(lastEvent, r); run(n.event); showWait = n.wait; }
+      } else {
+        // Away from the window: a shooting star or an owl now and then, for anyone glancing over.
+        nextShot -= dt;
+        if (nextShot <= 0) { launchStar(0); nextShot = 20 + r() * 40; }
+        nextOwl -= dt;
+        if (nextOwl <= 0 && !flight) { launchOwl(0); nextOwl = 60 + r() * 90; }
+      }
+
+      for (const s of streaks) {
+        const shot = s.shot; if (!shot) continue;
+        if (shot.delay > 0) { shot.delay -= dt; s.mat.opacity = 0; continue; }
         if (!shot.hold) shot.t += dt;
         const k = shot.t / shot.dur;
-        if (k >= 1) { shot = null; streakMat.opacity = 0; }
-        else {
-          const head = a.copy(shot.a).lerp(shot.b, k).normalize().multiplyScalar(39).add(camPos);
-          const tail = b.copy(shot.a).lerp(shot.b, Math.max(0, k - 0.35)).normalize().multiplyScalar(39).add(camPos);
-          const view = tmp.copy(head).sub(camPos).normalize();
-          const across = new THREE.Vector3().subVectors(head, tail).cross(view).normalize().multiplyScalar(0.11);
-          const p = streakGeo.attributes.position as THREE.BufferAttribute;
-          p.setXYZ(0, tail.x - across.x, tail.y - across.y, tail.z - across.z); p.setXYZ(1, tail.x + across.x, tail.y + across.y, tail.z + across.z);
-          p.setXYZ(2, head.x - across.x, head.y - across.y, head.z - across.z); p.setXYZ(3, head.x + across.x, head.y + across.y, head.z + across.z);
-          p.needsUpdate = true;
-          streakMat.opacity = Math.sin(Math.PI * k) * 0.95;
-        }
+        if (k >= 1) { s.shot = null; s.mat.opacity = 0; continue; }
+        const head = a2.copy(shot.a).lerp(shot.b, k).normalize().multiplyScalar(39).add(camPos);
+        const tail = b2.copy(shot.a).lerp(shot.b, Math.max(0, k - 0.35)).normalize().multiplyScalar(39).add(camPos);
+        const view = tmp.copy(head).sub(camPos).normalize();
+        const across = new THREE.Vector3().subVectors(head, tail).cross(view).normalize().multiplyScalar(shot.width);
+        const p = s.geo.attributes.position as THREE.BufferAttribute;
+        p.setXYZ(0, tail.x - across.x, tail.y - across.y, tail.z - across.z); p.setXYZ(1, tail.x + across.x, tail.y + across.y, tail.z + across.z);
+        p.setXYZ(2, head.x - across.x, head.y - across.y, head.z - across.z); p.setXYZ(3, head.x + across.x, head.y + across.y, head.z + across.z);
+        p.needsUpdate = true;
+        s.mat.opacity = Math.sin(Math.PI * k) * 0.95;
       }
-      // The owl: now and then, more often at the window.
-      nextOwl -= dt;
-      if (nextOwl <= 0 && !flight) { launchOwl(0); nextOwl = atWindow ? 25 + r() * 35 : 60 + r() * 90; }
+
       if (flight) {
         flight.t += dt;
         const k = flight.t / flight.dur;
@@ -297,6 +465,43 @@ export function buildSkyLife(out: THREE.Vector3, quality: 'hi' | 'lo', now = () 
           owlTex.offset.x = frame * 0.25;
           const dirX = tmp.copy(flight.to).sub(flight.from).dot(right) > 0 ? 1 : -1;
           owl.scale.x = dirX;
+        }
+      }
+
+      if (flock) {
+        flock.t += dt;
+        const dirX = tmp.copy(flock.to).sub(flock.from).dot(right) > 0 ? 1 : -1;
+        let alive = false;
+        crowBirds.forEach((c, i) => {
+          const k = flock!.t / flock!.dur - c.lag;
+          if (i >= flock!.n || k < 0 || k > 1) { c.m.visible = false; if (i < flock!.n && k <= 1) alive = true; return; }
+          alive = true; c.m.visible = true;
+          c.m.position.lerpVectors(flock!.from, flock!.to, k).add(new THREE.Vector3(0, c.rise + Math.sin(k * 7 + c.phase) * 0.15, (i % 2 ? 1 : -1) * i * 0.4));
+          c.m.lookAt(camPos);
+          c.m.scale.x = dirX;
+          // Crows row steadily, with the odd short glide.
+          const glide = Math.sin(flock!.t * 0.9 + c.phase) > 0.85;
+          c.tex.offset.x = (glide ? 1 : Math.floor((flock!.t * c.beat + c.phase) * 4) % 4) * 0.25;
+        });
+        if (!alive) { flock = null; crowBirds.forEach((c) => { c.m.visible = false; }); }
+      }
+
+      if (plane) {
+        plane.t += dt;
+        const k = plane.t / plane.dur;
+        if (k >= 1) { plane = null; beacon.visible = strobe.visible = false; }
+        else {
+          const bearing = plane.b0 + (plane.b1 - plane.b0) * k;
+          const d = dirOf(bearing, plane.h + 0.04 * Math.sin(k * Math.PI), tmp);
+          beacon.position.copy(camPos).addScaledVector(d, 37);
+          strobe.position.copy(beacon.position).addScaledVector(right, 0.12 * Math.sign(plane.b1 - plane.b0));
+          // Red beacon pulses about once a second; the white strobe double-flashes.
+          const tt = plane.t;
+          beacon.visible = strobe.visible = true;
+          beacon.material.opacity = 0.15 + 0.85 * Math.max(0, Math.sin(tt * 6.2)) ** 3;
+          const ph = (tt % 1.4);
+          strobe.material.opacity = ph < 0.07 || (ph > 0.2 && ph < 0.27) ? 1 : 0.05;
+          beacon.scale.setScalar(0.9); strobe.scale.setScalar(0.8);
         }
       }
     },

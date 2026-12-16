@@ -337,6 +337,8 @@ export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pi
     spot(0.5, -0.318, 0.42, 'the coffee table'), spot(-0.45, -0.318, 0.5, 'the coffee table'), spot(0.58, -0.318, -0.45, 'the coffee table'), spot(-0.52, -0.318, -0.36, 'the coffee table'),
     ...fireside.spots,
     spot(7.02, 0.351, 1.78, 'the hearth'), spot(7.02, 0.351, -0.56, 'the hearth'),
+    // The credenza top (0.62), either side of the turntable, clear of the plinth and the easel.
+    spot(1.4, 0.621, -5.52, 'the credenza, by the turntable'), spot(-0.32, 0.621, -5.5, 'the credenza'),
   ];
   // Drinks that are set down keep their surface level (the bar ticks its own).
   const others = spots.filter((sp) => !bar.spots.includes(sp));
@@ -352,8 +354,11 @@ export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pi
  * Camera stations. `pad` is the glowing spot on the floor that takes you there
  * (its y sits on whatever is underfoot: concrete 0, rug pile 0.09, pit shag -0.63).
  * phoneDrop aims lower on a portrait phone so the subject clears the panel.
+ * fov widens the view (degrees, landscape) where you sit close among furniture;
+ * seated stations keep the camera where it is on a phone (backing away would
+ * put you behind the chair) and widen the view instead.
  */
-export interface Station { pos: THREE.Vector3; look: THREE.Vector3; pad: THREE.Vector3; label: string; hint: string; phoneDrop?: number }
+export interface Station { pos: THREE.Vector3; look: THREE.Vector3; pad: THREE.Vector3; label: string; hint: string; phoneDrop?: number; fov?: number; seated?: boolean }
 const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export const STATIONS: Record<StationName, Station> = {
   room: { pos: V3(-2.9, 2.45, 5.1), look: V3(1.7, 0.45, -2.6), pad: V3(-2.9, 0.005, 5.1), label: 'Front door', hint: 'The living room. Tap a glowing pad on the floor to walk there; drag to look around.' },
@@ -362,8 +367,8 @@ export const STATIONS: Record<StationName, Station> = {
   wall: { pos: V3(0, 1.9, -3.45), look: V3(0, 1.75, -6), pad: V3(0, 0.092, -3.55), label: 'Records', hint: 'Tap a record to pull it off the wall.', phoneDrop: 0.25 },
   turntable: { pos: V3(0.92, 1.3, -4.88), look: V3(0.92, 0.66, -5.68), pad: V3(0.92, 0.005, -4.78), label: 'Turntable', hint: 'Drag the needle onto a track, then press Start.', phoneDrop: 0.42 },
   fire: { pos: V3(5.45, 0.98, 0.6), look: V3(7.5, 0.68, 0.6), pad: V3(5.45, 0.005, 0.6), label: 'Fireplace', hint: 'By the fire. Drag to look around.' },
-  fireside: { pos: FIRESIDE_VIEW.pos, look: FIRESIDE_VIEW.look, pad: FIRESIDE_VIEW.pad, label: 'Fireside', hint: 'In the leather chair by the fire. Put your feet up.' },
-  window: { pos: V3(6.6, 1.25, -1.85), look: V3(8.6, 1.98, -1.85), pad: V3(6.6, 0.005, -1.85), label: 'Window', hint: 'The night sky over the hills. Drag to look up at the stars. (Milky Way photo: ESO/S. Brunier, CC BY 4.0)' },
+  fireside: { pos: FIRESIDE_VIEW.pos, look: FIRESIDE_VIEW.look, pad: FIRESIDE_VIEW.pad, label: 'Fireside', hint: 'In the leather chair by the fire, feet up. Your side table is at your right hand.', fov: 66, seated: true },
+  window: { pos: V3(6.6, 1.25, -1.85), look: V3(8.6, 1.98, -1.85), pad: V3(6.6, 0.005, -1.85), label: 'Window', hint: 'The night sky over the hills. Sit a while: shooting stars, crows, an owl, the odd plane. (Milky Way photo: ESO/S. Brunier, CC BY 4.0)' },
   lava: { pos: V3(3.02, 0.86, -2.58), look: V3(3.55, 0.8, -3.1), pad: V3(2.95, 0.092, -2.5), label: 'Lava lamp', hint: 'The lava lamp, up close. The wax rises as the bulb warms it.' },
   bar: { pos: V3(6.1, 1.5, -3.2), look: V3(6.1, 1.1, -5.5), pad: V3(6.1, 0.005, -3.35), label: 'Bar', hint: 'The bar. Pick a drink and watch it made.' },
   cabinet: { pos: V3(3.3, 1.42, -4.3), look: V3(3.3, 1.12, -5.9), pad: V3(3.3, 0.005, -4.5), label: 'Cabinet', hint: 'The smoking cabinet. 21+ adults only. Tap the glass to open it.' },

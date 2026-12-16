@@ -234,6 +234,21 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   await page.click('#drink-down'); await page.waitForTimeout(2500);
   const put = await page.evaluate(() => ({ held: !!window.pit.hand.held, on: window.pit.spots.filter((sp) => sp.drink).map((sp) => sp.label) }));
   check('set your drink down puts it on the nearest table', !put.held && put.on.length === 1 && !put.on[0].startsWith('bar'), put);
+  // Pick it back up in the pit, carry it to the turntable and set it on the credenza.
+  const onTable = await page.evaluate(() => { const sp = window.pit.spots.find((x) => x.drink); return window.pit.screenOf(sp.drink.glass); });
+  await page.mouse.click(onTable.x, onTable.y); await page.waitForTimeout(2500);
+  check('tapping a set-down drink in the pit picks it up', await page.evaluate(() => !!window.pit.hand.held && window.pit.spots.every((x) => !x.drink)), onTable);
+  await page.click('[data-go="turntable"]'); await page.waitForTimeout(3500);
+  await page.click('#drink-down'); await page.waitForTimeout(2500);
+  const byDeck = await page.evaluate(() => window.pit.spots.filter((x) => x.drink).map((x) => ({ label: x.label, ...window.pit.screenOf(x.pos) })));
+  check('at the turntable the drink goes on the credenza, in view', byDeck.length === 1 && byDeck[0].label.startsWith('the credenza') && !byDeck[0].behind && byDeck[0].x > 0 && byDeck[0].x < 1280 && byDeck[0].y > 0 && byDeck[0].y < 800, byDeck);
+  await shot(page, 'd11e_drink_by_turntable');
+  const deckGlass = await page.evaluate(() => window.pit.screenOf(window.pit.spots.find((x) => x.drink).drink.glass));
+  await page.mouse.click(deckGlass.x, deckGlass.y); await page.waitForTimeout(2500);
+  // Nothing within reach at the TV: the drink stays in hand rather than landing across the room.
+  await page.click('[data-go="tv"]'); await page.waitForTimeout(3500);
+  await page.click('#drink-down'); await page.waitForTimeout(1500);
+  check('no table in reach: the drink stays in your hand', await page.evaluate(() => !!window.pit.hand.held && window.pit.spots.every((x) => !x.drink) && document.getElementById('hint').textContent.startsWith('Nothing within reach')), null);
   // The fireside seat, from its floor pad.
   // From the first place where its pad is in view.
   let seat = null;
@@ -244,9 +259,23 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   }
   if (seat) { await page.mouse.click(seat.x, seat.y); await page.waitForTimeout(3000); }
   check('the fireside chair has its own pad', await page.evaluate(() => window.pit.station) === 'fireside', seat);
+  // Seated: the ottoman in front, the side table (and the drink set on it) at your right hand, all in view.
+  await page.waitForTimeout(3000);
+  await page.click('#drink-down'); await page.waitForTimeout(2500);
+  const sat = await page.evaluate(() => {
+    const sp = window.pit.spots.find((x) => x.drink);
+    return { label: sp?.label, drink: sp ? window.pit.screenOf(sp.pos) : null, fire: window.pit.pointOnScreen(7.55, 0.74, 0.6) };
+  });
+  check('in the chair: drink set on the side table at your right, the fire ahead', !!sat && sat.label === 'the side table' && !sat.drink.behind && sat.drink.x > 760 && sat.drink.x < 1280 && sat.drink.y < 800 && sat.fire.x > 200 && sat.fire.x < 900, sat);
   await shot(page, 'd11c_fireside');
-  // The window: moon at tonight's phase, shooting stars and the owl come by.
+  // The window: something comes by within seconds of sitting down, unprompted.
   await page.click('[data-go="window"]'); await page.waitForTimeout(3000);
+  await page.waitForFunction(() => window.pit.sky.lastEvent !== null, null, { timeout: 60000 }).catch(() => {});
+  check('at the window the sky puts on a show unprompted', await page.evaluate(() => window.pit.sky.lastEvent) !== null, await page.evaluate(() => window.pit.sky.lastEvent));
+  await page.evaluate(() => { window.pit.sky.crowsNow(0.5); window.pit.sky.planeNow(0.5); });
+  await page.waitForTimeout(1500);
+  check('crows and a plane can cross the window', await page.evaluate(() => window.pit.sky.crows >= 1 && window.pit.sky.planes >= 1), null);
+  // Moon at tonight's phase, shooting stars and the owl come by.
   const life = await page.evaluate(() => {
     window.pit.sky.shootNow(0.5, true); window.pit.sky.owlNow(0.5);
     const age = (((Date.now() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000) % 29.530588853 + 29.530588853) % 29.530588853;

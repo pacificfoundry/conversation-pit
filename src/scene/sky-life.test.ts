@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SYNODIC_DAYS, moonAge, moonLit, moonPlace, moonWaxing } from './sky-life';
+import { SYNODIC_DAYS, moonAge, moonLit, moonPlace, moonWaxing, nextSkyEvent, type SkyEvent } from './sky-life';
+import { rng } from './textures';
 
 // Published lunar phases (UTC).
 const NEW_2024_04_08 = new Date(Date.UTC(2024, 3, 8, 18, 21));
@@ -32,6 +33,31 @@ describe('the moon in the window', () => {
       const p = at(h);
       expect(Math.abs(p.bearing)).toBeLessThanOrEqual(0.32);
       expect(p.height).toBeGreaterThan(0.2);
+    }
+  });
+});
+
+describe('the window show', () => {
+  it('puts something on every few seconds, with every kind of event turning up', () => {
+    const r = rng(7), seen = new Map<SkyEvent, number>();
+    let prev: SkyEvent | null = null, total = 0;
+    for (let i = 0; i < 2000; i++) {
+      const n = nextSkyEvent(prev, r);
+      seen.set(n.event, (seen.get(n.event) ?? 0) + 1);
+      expect(n.wait).toBeGreaterThanOrEqual(4); expect(n.wait).toBeLessThanOrEqual(14);
+      total += n.wait; prev = n.event;
+    }
+    expect(total / 2000).toBeLessThan(9); // on average, something within nine seconds
+    for (const e of ['star', 'shower', 'crows', 'owl', 'plane'] as const) expect(seen.get(e) ?? 0).toBeGreaterThan(100);
+    expect(seen.get('star')!).toBeGreaterThan(seen.get('plane')!);
+  });
+  it('never repeats a crow, owl, plane or shower back to back', () => {
+    const r = rng(11);
+    let prev: SkyEvent | null = null;
+    for (let i = 0; i < 2000; i++) {
+      const n = nextSkyEvent(prev, r);
+      if (n.event !== 'star') expect(n.event).not.toBe(prev);
+      prev = n.event;
     }
   });
 });

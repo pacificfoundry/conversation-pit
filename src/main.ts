@@ -88,12 +88,15 @@ async function main(): Promise<void> {
   hand.scene.environment = room.scene.environment;
   hand.scene.environmentIntensity = 0.8;
 
+  // Portrait phones need a wider view; some stations (a seat) want one too.
+  const fovFor = (name: StationName) => Math.max(innerWidth / innerHeight < 1 ? 72 : 55, (STATIONS[name].fov ?? 0) + (innerWidth / innerHeight < 1 ? 12 : 0));
+  let station: StationName = 'room';
   const resize = () => {
     const w = innerWidth, h = innerHeight;
     renderer.setSize(w, h, false);
     cssRenderer.setSize(w, h);
     camera.aspect = w / h;
-    camera.fov = w / h < 1 ? 72 : 55; // portrait phones need a wider view
+    camera.fov = fovFor(station);
     camera.updateProjectionMatrix();
     hand.resize(w, h);
   };
@@ -101,14 +104,13 @@ async function main(): Promise<void> {
   resize();
 
   // Camera stations.
-  let station: StationName = 'room';
   const pos = STATIONS.room.pos.clone(), look = STATIONS.room.look.clone();
   const goal = { pos: pos.clone(), look: look.clone() };
   camera.position.copy(pos); camera.lookAt(look);
   const framed = (name: StationName) => {
     const st = STATIONS[name];
     const p = st.pos.clone(), l = st.look.clone();
-    if (innerWidth / innerHeight < 0.8 && name !== 'room') {
+    if (innerWidth / innerHeight < 0.8 && name !== 'room' && !st.seated) {
       // Portrait phones: back away from the subject so it fits the narrow view,
       // and aim low so it sits above the panel at the bottom of the screen.
       p.sub(st.look).multiplyScalar(name === 'wall' ? 1.8 : 1.4).add(st.look);
@@ -223,6 +225,7 @@ async function main(): Promise<void> {
   }
 
   // Drinks: take a finished one from the bar (or any table), carry it, sip it, set it down.
+  const REACH = 2.6;
   const place = (d: Drink, sp: Spot) => {
     sp.drink = d; d.group.position.copy(sp.pos); d.group.rotation.set(0, (d.id * 1.7) % (Math.PI * 2), 0); d.body.position.set(0, 0, 0);
     room.scene.add(d.group); d.update();
@@ -240,8 +243,20 @@ async function main(): Promise<void> {
   const setDown = () => {
     const d = hand.held; if (!d) return;
     const here = camera.position;
-    const free = room.spots.filter((sp) => !sp.drink).sort((a, b) => a.pos.distanceTo(here) - b.pos.distanceTo(here))[0];
-    if (!free) { hint('Every table is full.'); return; }
+    const open = room.spots.filter((sp) => !sp.drink);
+    if (!open.length) { hint('Every table is full.'); return; }
+    // Somewhere within arm's reach (a step or two), never across the room; of those,
+    // the nearest place you can see, so the glass does not vanish below the view.
+    const near = open.filter((sp) => sp.pos.distanceTo(here) <= REACH).sort((a, b) => a.pos.distanceTo(here) - b.pos.distanceTo(here));
+    const panel = openPanel();
+    const seen = (sp: Spot) => {
+      const v = sp.pos.clone().project(camera);
+      if (!(v.z < 1 && Math.abs(v.x) < 0.92 && v.y > -0.84 && v.y < 0.9)) return false;
+      const x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
+      return !panel || x < panel.left || x > panel.right || y < panel.top || y > panel.bottom;
+    };
+    const free = near.find(seen) ?? near[0];
+    if (!free) { hint('Nothing within reach to set it on. Try the coffee table in the pit, the credenza, the side table or the hearth.'); return; }
     hand.release(); place(d, free);
     hint(`Set down on ${free.label}.`);
     drinkUi();
@@ -447,6 +462,8 @@ async function main(): Promise<void> {
     }
     if (!stepWalk(performance.now())) { pos.lerp(goal.pos, 0.06); look.lerp(goal.look, 0.06); }
     yawNow += (yaw - yawNow) * (reducedMotion ? 1 : 0.25); pitchNow += (pitch - pitchNow) * (reducedMotion ? 1 : 0.25);
+    const fov = fovFor(station);
+    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * (reducedMotion ? 1 : 0.06); camera.updateProjectionMatrix(); }
     camera.position.copy(pos);
     sph.setFromVector3(dir.copy(look).sub(pos));
     sph.theta += yawNow; sph.phi = THREE.MathUtils.clamp(sph.phi - pitchNow, 0.15, Math.PI - 0.15);
@@ -484,6 +501,8 @@ async function main(): Promise<void> {
   };
   (window as unknown as { pit: object }).pit = {
     go, tv, music, wall, turntable, vinyl, screenOf, get station() { return station; },
+    /** Any point in the room, on screen. */
+    pointOnScreen: (x: number, y: number, z: number) => screenOf(new THREE.Vector3(x, y, z)),
     sleeveOnScreen: (i: number) => screenOf(wall.slots[i].sleeve),
     /** A point on the record over track i's grooves, on screen. */
     grooveOnScreen: (frac: number) => screenOf(turntable.group.localToWorld(new THREE.Vector3(frac, 0.072, 0.0))),

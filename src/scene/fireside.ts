@@ -24,11 +24,23 @@ function chairFrame(): THREE.Object3D {
   return o;
 }
 
-/** Sitting in the chair: eyes over the back of the seat, looking into the fire; the floor pad on the room side, in view from the door. */
+/** The side of the chair the drink table stands on: the sitter's right (local -x, as the chair faces +z). */
+export const TABLE_SIDE = -1;
+
+/**
+ * Sitting in the chair: head against the back cushion at a seated eye height,
+ * looking over your feet on the ottoman into the fire, with the chair's arms at
+ * the edges of the view. The floor pad is on the room side, in view from the door.
+ */
 export const FIRESIDE_VIEW = (() => {
   const f = chairFrame();
-  return { pos: f.localToWorld(new THREE.Vector3(0, 1.08, -0.12)), look: new THREE.Vector3(7.55, 0.72, 0.6), pad: f.localToWorld(new THREE.Vector3(0.7, 0.005, -0.75)) };
+  // Aim between the firebox and the ottoman so both are in the frame.
+  const fire = new THREE.Vector3(7.55, 0.74, 0.6), feet = f.localToWorld(new THREE.Vector3(0, 0.3, 0.8));
+  // Turned a touch towards the side table, so a drink set down there stays in view.
+  const toTable = f.localToWorld(new THREE.Vector3(TABLE_SIDE * 0.4, 0, 0)).sub(f.position);
+  return { pos: f.localToWorld(new THREE.Vector3(0, 0.96, -0.1)), look: fire.clone().lerp(feet, 0.34).add(toTable), pad: f.localToWorld(new THREE.Vector3(0.7, 0.005, -0.75)) };
 })();
+
 
 export interface Fireside { group: THREE.Group; spots: Spot[]; clickables: THREE.Object3D[] }
 
@@ -104,7 +116,7 @@ export function buildFireside(scene: THREE.Scene): Fireside {
     for (let i = 0; i < 7; i++) put(new THREE.Mesh(new THREE.SphereGeometry(0.006, 8, 6), brass), s * 0.375 + Math.cos((i / 6) * Math.PI) * 0.055, 0.33 + Math.sin((i / 6) * Math.PI) * 0.1, 0.395);
     clickables.push(arm);
   }
-  // A blanket over the left arm: a soft drape of mustard wool.
+  // A blanket over the left arm (the side away from the table): a soft drape of mustard wool.
   const throwGeo = new THREE.PlaneGeometry(0.42, 0.7, 12, 18);
   const tp = throwGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < tp.count; i++) {
@@ -115,7 +127,8 @@ export function buildFireside(scene: THREE.Scene): Fireside {
   }
   throwGeo.computeVertexNormals();
   const wool = new THREE.MeshStandardMaterial({ color: 0xc99a2e, roughness: 0.95, side: THREE.DoubleSide });
-  put(new THREE.Mesh(throwGeo, wool), -0.375, 0.46, 0.02);
+  const blanket = put(new THREE.Mesh(throwGeo, wool), -TABLE_SIDE * 0.375, 0.46, 0.02);
+  blanket.scale.x = TABLE_SIDE; // mirrored so it drapes the same way on the far arm
 
   // Ottoman, in front of the chair.
   put(woodBox('walnut', 0.58, 0.1, 0.48), 0, 0.12, 0.78);
@@ -124,14 +137,14 @@ export function buildFireside(scene: THREE.Scene): Fireside {
   ott.rotation.x = -Math.PI / 2;
   clickables.push(seat, ott);
 
-  // A small walnut side table at the chair's right, with a spot for a drink.
-  const tableAt = new THREE.Vector3(0.68, 0, 0.12);
+  // A small walnut side table at the sitter's right hand, with a spot for a drink.
+  const tableAt = new THREE.Vector3(TABLE_SIDE * 0.68, 0, 0.5);
   put(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 40), woodMat('walnut', 0.5, 0.5)), tableAt.x, 0.52, tableAt.z);
   put(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.5, 16), woodMat('walnut', 0.2, 0.5)), tableAt.x, 0.26, tableAt.z);
   put(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.02, 32), woodMat('walnut', 0.3, 0.3)), tableAt.x, 0.01, tableAt.z);
   // A brass ashtray and a book of matches, as a 1970s side table would have.
-  put(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.02, 28), brass), tableAt.x - 0.08, 0.545, tableAt.z - 0.08);
-  put(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.006, 0.035), new THREE.MeshStandardMaterial({ color: 0x8a1a14, roughness: 0.7 })), tableAt.x + 0.1, 0.538, tableAt.z - 0.1);
+  put(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.02, 28), brass), tableAt.x - TABLE_SIDE * 0.08, 0.545, tableAt.z - 0.08);
+  put(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.006, 0.035), new THREE.MeshStandardMaterial({ color: 0x8a1a14, roughness: 0.7 })), tableAt.x + TABLE_SIDE * 0.1, 0.538, tableAt.z - 0.1);
   chair.updateMatrixWorld(true);
   const world = (x: number, y: number, z: number) => chair.localToWorld(new THREE.Vector3(x, y, z));
 
@@ -150,8 +163,8 @@ export function buildFireside(scene: THREE.Scene): Fireside {
   group.add(pelt);
 
   const spots: Spot[] = [
-    { pos: world(tableAt.x + 0.05, 0.535, tableAt.z + 0.07), drink: null, label: 'the side table' },
-    { pos: world(tableAt.x - 0.1, 0.535, tableAt.z + 0.1), drink: null, label: 'the side table' },
+    { pos: world(tableAt.x + TABLE_SIDE * 0.05, 0.535, tableAt.z + 0.07), drink: null, label: 'the side table' },
+    { pos: world(tableAt.x - TABLE_SIDE * 0.1, 0.535, tableAt.z + 0.1), drink: null, label: 'the side table' },
   ];
   for (const c of clickables) c.userData.action = { go: 'fireside' };
   return { group, spots, clickables };
