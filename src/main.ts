@@ -304,11 +304,15 @@ async function main(): Promise<void> {
   // A pillow under the finger: tapped, it is tossed; dragged, it is carried.
   let pillowDown: { i: number; point: THREE.Vector3 } | null = null, carrying = false;
   const label = $('padlabel');
-  const tappable = () => [...room.clickables, ...pads.targets, ...room.spots.flatMap((sp) => (sp.drink ? [sp.drink.glass] : []))];
+  const glasses = () => room.spots.flatMap((sp) => (sp.drink ? [sp.drink.glass] : []));
+  const tappable = () => [...room.clickables, ...pads.targets, ...glasses()];
   canvas.addEventListener('pointerdown', (e) => {
     downAt = { x: e.clientX, y: e.clientY, yaw, pitch };
     looking = false;
-    dragging = station === 'turntable' && turntable.state !== 'empty' && pick(e, [turntable.needleTarget])?.object === turntable.needleTarget;
+    // The needle's grab area is generous; a glass standing in front of it wins.
+    const needle = station === 'turntable' && turntable.state !== 'empty' ? pick(e, [turntable.needleTarget]) : undefined;
+    const glass = needle ? pick(e, glasses()) : undefined;
+    dragging = !!needle && needle.object === turntable.needleTarget && (!glass || needle.distance < glass.distance);
     if (dragging) canvas.setPointerCapture(e.pointerId);
     const h = dragging ? undefined : pick(e, tappable());
     pillowDown = h && typeof h.object.userData.pillow === 'number' ? { i: h.object.userData.pillow as number, point: h.point.clone() } : null;
@@ -516,7 +520,7 @@ async function main(): Promise<void> {
     handOnScreen: () => hand.onScreen(),
     pillowOnScreen: (i: number) => screenOf(room.pillows.meshes[i]),
     /** What a tap at (x, y) would land on. */
-    pickAt: (x: number, y: number) => { const h = pick({ clientX: x, clientY: y } as PointerEvent, tappable()); return h ? { pillow: (h.object.userData.pillow as number | undefined) ?? null, action: h.object.userData.action ?? null } : null; },
+    pickAt: (x: number, y: number) => { const h = pick({ clientX: x, clientY: y } as PointerEvent, tappable()); return h ? { pillow: (h.object.userData.pillow as number | undefined) ?? null, action: h.object.userData.action ?? null, drink: (h.object.userData.drink as number | undefined) ?? null, name: h.object.name || h.object.type } : null; },
     /** A point on the cabinet's right-hand glass door, on screen. */
     cabinetOnScreen: () => screenOf(room.cabinet.group.localToWorld(new THREE.Vector3(0.22, 1.25, 0.22))),
     /** Point the camera anywhere (for screenshots). */

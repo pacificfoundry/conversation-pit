@@ -235,7 +235,7 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   const put = await page.evaluate(() => ({ held: !!window.pit.hand.held, on: window.pit.spots.filter((sp) => sp.drink).map((sp) => sp.label) }));
   check('set your drink down puts it on the nearest table', !put.held && put.on.length === 1 && !put.on[0].startsWith('bar'), put);
   // Pick it back up in the pit, carry it to the turntable and set it on the credenza.
-  const onTable = await page.evaluate(() => { const sp = window.pit.spots.find((x) => x.drink); return window.pit.screenOf(sp.drink.glass); });
+  const onTable = await page.evaluate(() => { const sp = window.pit.spots.find((x) => x.drink); return window.pit.pointOnScreen(sp.pos.x, sp.pos.y + 0.05, sp.pos.z); });
   await page.mouse.click(onTable.x, onTable.y); await page.waitForTimeout(2500);
   check('tapping a set-down drink in the pit picks it up', await page.evaluate(() => !!window.pit.hand.held && window.pit.spots.every((x) => !x.drink)), onTable);
   await page.click('[data-go="turntable"]'); await page.waitForTimeout(3500);
@@ -243,8 +243,9 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   const byDeck = await page.evaluate(() => window.pit.spots.filter((x) => x.drink).map((x) => ({ label: x.label, ...window.pit.screenOf(x.pos) })));
   check('at the turntable the drink goes on the credenza, in view', byDeck.length === 1 && byDeck[0].label.startsWith('the credenza') && !byDeck[0].behind && byDeck[0].x > 0 && byDeck[0].x < 1280 && byDeck[0].y > 0 && byDeck[0].y < 800, byDeck);
   await shot(page, 'd11e_drink_by_turntable');
-  const deckGlass = await page.evaluate(() => window.pit.screenOf(window.pit.spots.find((x) => x.drink).drink.glass));
+  const deckGlass = await page.evaluate(() => { const sp = window.pit.spots.find((x) => x.drink); return window.pit.pointOnScreen(sp.pos.x, sp.pos.y + 0.05, sp.pos.z); });
   await page.mouse.click(deckGlass.x, deckGlass.y); await page.waitForTimeout(2500);
+  check('tapping the drink on the credenza picks it back up', await page.evaluate(() => !!window.pit.hand.held), deckGlass);
   // Nothing within reach at the TV: the drink stays in hand rather than landing across the room.
   await page.click('[data-go="tv"]'); await page.waitForTimeout(3500);
   await page.click('#drink-down'); await page.waitForTimeout(1500);

@@ -337,8 +337,8 @@ export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pi
     spot(0.5, -0.318, 0.42, 'the coffee table'), spot(-0.45, -0.318, 0.5, 'the coffee table'), spot(0.58, -0.318, -0.45, 'the coffee table'), spot(-0.52, -0.318, -0.36, 'the coffee table'),
     ...fireside.spots,
     spot(7.02, 0.351, 1.78, 'the hearth'), spot(7.02, 0.351, -0.56, 'the hearth'),
-    // The credenza top (0.62), either side of the turntable, clear of the plinth and the easel.
-    spot(1.4, 0.621, -5.52, 'the credenza, by the turntable'), spot(-0.32, 0.621, -5.5, 'the credenza'),
+    // The credenza top (0.62): between the easel and the turntable (clear of the record panel on screen), and to the right of the deck.
+    spot(0.69, 0.621, -5.45, 'the credenza, by the turntable'), spot(1.4, 0.621, -5.52, 'the credenza, by the turntable'),
   ];
   // Drinks that are set down keep their surface level (the bar ticks its own).
   const others = spots.filter((sp) => !bar.spots.includes(sp));
