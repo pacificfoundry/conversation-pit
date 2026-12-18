@@ -5,8 +5,7 @@ import { BACK_CUSHION, PitPhysics, pillowLayout, THROW_PILLOW, type PillowPose }
 import { PALETTE, type Decor } from './decor';
 
 /**
- * The loose cushions in the pit: sixteen back cushions in one rust corduroy, so the
- * back reads as one calm line, and three throw pillows as the only accents, in
+ * The loose cushions in the pit: eighteen back cushions and six throw pillows in
  * wide-wale corduroy, each worn in its own way (wearPillow), lying where physics
  * lets them settle. Tap one to toss it; drag one to carry it and let go to throw it.
  */
@@ -34,12 +33,16 @@ function wornCorduroy(color: number, w: number, h: number): THREE.Material[] {
 
 export function buildPillows(scene: THREE.Scene, gap: number): Pillows {
   const physics = new PitPhysics(gap);
-  const backColors = [PALETTE.rust];
-  const throwColors = [PALETTE.cream, PALETTE.mustard, PALETTE.avocado];
+  // A calmer rhythm than a rainbow: the backs in two warm tones with cream between,
+  // and only a few throws, so the eye rests (ma, the Japanese idea of empty space).
+  const backColors = [PALETTE.rust, PALETTE.cream, PALETTE.mustard, PALETTE.cream];
+  const throwColors = [PALETTE.avocado, PALETTE.cream, PALETTE.rust];
   const baseBack = pillowGeometry(...BACK_CUSHION), baseThrow = pillowGeometry(...THROW_PILLOW);
   const meshes: THREE.Mesh[] = [];
-  let nBack = 0, nThrow = 0;
+  let nBack = 0, nThrow = 0, seen = 0;
   for (const { kind, spec } of pillowLayout(gap)) {
+    // Every third throw pillow only.
+    if (kind !== 'back' && seen++ % 3 !== 0) continue;
     const [w, h, d] = spec.size;
     const color = kind === 'back' ? backColors[nBack++ % backColors.length] : throwColors[nThrow++ % throwColors.length];
     const i = physics.add(spec);

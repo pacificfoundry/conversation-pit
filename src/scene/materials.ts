@@ -27,7 +27,7 @@ export interface Quality {
 export const QUALITY_HIGH: Quality = { tex: 'hi', physical: true, shadowSize: 4096, extraShadows: true, pileLayers: 15 };
 export const QUALITY_PHONE: Quality = { tex: 'lo', physical: false, shadowSize: 1024, extraShadows: false, pileLayers: 9 };
 
-export type SurfaceName = 'walnut' | 'teak' | 'mahogany' | 'cypress' | 'corduroy' | 'boucle' | 'ledgestone' | 'concrete' | 'slumpblock';
+export type SurfaceName = 'walnut' | 'teak' | 'mahogany' | 'cypress' | 'corduroy' | 'boucle' | 'ledgestone' | 'slumpblock' | 'concrete';
 type MapKind = 'col' | 'nrm' | 'rgh';
 
 /** Maps baked for each surface, and the patch of real surface (metres) one tile covers. */
@@ -41,9 +41,8 @@ const SETS: Record<SurfaceName, { maps: MapKind[]; span: number; wide?: number; 
   corduroy: { maps: ['col', 'nrm'], span: 0.1 },
   boucle: { maps: ['col', 'nrm'], span: 0.12 },
   ledgestone: { maps: ['col', 'nrm', 'rgh'], span: 1.2, big: true },
+  slumpblock: { maps: ['col', 'nrm', 'rgh'], span: 1.248, big: true },
   concrete: { maps: ['col', 'nrm', 'rgh'], span: 2.44, big: true },
-  // Slump block: 16 x 8 in units, three across and six courses to the 1.22 m tile.
-  slumpblock: { maps: ['col', 'nrm', 'rgh'], span: 1.22, big: true },
 };
 
 let quality: Quality = QUALITY_HIGH;

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { PIT, PitPhysics, pillowLayout } from './pillow-physics';
 
 const GAP = 0.75;
-const THROW = pillowLayout(GAP).findIndex((k) => k.kind === 'throw'); // the first throw pillow
 const build = () => {
   const p = new PitPhysics(GAP);
   for (const { spec } of pillowLayout(GAP)) p.add(spec);
@@ -26,14 +25,14 @@ describe('pillows in the pit', () => {
   it('a tossed pillow flies, lands and comes to rest in the pit', () => {
     const p = build();
     p.settle(4);
-    const before = p.pose(THROW + 1);
-    p.toss(THROW + 1);
+    const before = p.pose(20);
+    p.toss(20);
     let peak = before.y;
-    for (let t = 0; t < 0.6; t += 1 / 60) { p.step(1 / 60); peak = Math.max(peak, p.pose(THROW + 1).y); }
+    for (let t = 0; t < 0.6; t += 1 / 60) { p.step(1 / 60); peak = Math.max(peak, p.pose(20).y); }
     expect(peak - before.y).toBeGreaterThan(0.08); // a flop, not a launch
     expect(peak - before.y).toBeLessThan(0.3);
     for (let t = 0; t < 8; t += 1 / 60) p.step(1 / 60);
-    const after = p.pose(THROW + 1);
+    const after = p.pose(20);
     expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(0.05);
     expect(after.still).toBe(true);
     expect(Math.hypot(after.x, after.z)).toBeLessThan(PIT.wall + 1.5);
@@ -43,15 +42,15 @@ describe('pillows in the pit', () => {
   it('a held pillow follows the hand and drops when let go', () => {
     const p = build();
     p.settle(4);
-    const s = p.pose(THROW);
-    p.grab(THROW, { x: s.x, y: s.y, z: s.z });
+    const s = p.pose(19);
+    p.grab(19, { x: s.x, y: s.y, z: s.z });
     p.holdAt({ x: 0.5, y: 0.6, z: 0.5 });
     for (let t = 0; t < 1.5; t += 1 / 60) p.step(1 / 60);
-    const held = p.pose(THROW);
+    const held = p.pose(19);
     expect(Math.hypot(held.x - 0.5, held.y - 0.6, held.z - 0.5)).toBeLessThan(0.35);
     p.release();
     for (let t = 0; t < 6; t += 1 / 60) p.step(1 / 60);
-    const dropped = p.pose(THROW);
+    const dropped = p.pose(19);
     expect(dropped.y).toBeLessThan(0);
     expect(dropped.y).toBeGreaterThan(PIT.floor - 0.01);
   });

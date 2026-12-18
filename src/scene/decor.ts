@@ -95,17 +95,18 @@ export function hifiFurniture(scene: THREE.Scene): void {
 /** Stone fireplace on the right wall with a live fire and a sunburst mirror. */
 export function fireplace(scene: THREE.Scene): Fire {
   const g = new THREE.Group(); g.position.set(7.68, 0, 0.6); g.rotation.y = -Math.PI / 2; scene.add(g);
-  // Slump block, the adobe-look concrete block of 1970s desert-modern houses, laid
-  // in running bond with raked joints. The chimney breast is built round the firebox
-  // opening (1.2 x 0.8 m), its courses running on unbroken from piece to piece.
+  // Slump block, the soft-faced adobe-coloured block of Palm Springs houses, laid in
+  // running bond. The chimney breast is built round the firebox opening (1.2 x 0.8 m),
+  // its courses running on unbroken from piece to piece.
   const stonePiece = (x0: number, x1: number, y0: number, y1: number) => {
     const w = x1 - x0, h = y1 - y0;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.6), surface('slumpblock', w, h, { offset: [(x0 + 1.3) / 1.22, y0 / 1.22] }));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.6), surface('slumpblock', w, h, { offset: [(x0 + 1.3) / 1.248, y0 / 1.248] }));
     m.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); g.add(m);
   };
   stonePiece(-1.3, -0.6, 0, 3.2); stonePiece(0.6, 1.3, 0, 3.2); stonePiece(-0.6, 0.6, 1.1, 3.2); stonePiece(-0.6, 0.6, 0, 0.3);
-  const hearth = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.3, 0.6), surface('slumpblock', 3.0, 0.3, { offset: [0, 0] })); hearth.position.set(0, 0.15, 0.55); g.add(hearth);
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(3.06, 0.05, 0.66), surface('slumpblock', 3.06, 0.66, { roughness: 0.8 })); slab.position.set(0, 0.325, 0.55); g.add(slab);
+  const hearth = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.3, 0.6), surface('slumpblock', 3.0, 0.3, { offset: [-0.2 / 1.248, 0] })); hearth.position.set(0, 0.15, 0.55); g.add(hearth);
+  // A honed slate cap on the hearth, dark against the block.
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(3.06, 0.05, 0.66), std({ color: 0x2b2825, roughness: 0.42, metalness: 0 })); slab.position.set(0, 0.325, 0.55); g.add(slab);
   // The firebox: sooty brick-dark inside, open to the room.
   const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 0.5), std({ color: 0x1a120d, roughness: 0.95, side: THREE.BackSide }));
   box.position.set(0, 0.7, 0.06); g.add(box);
@@ -132,9 +133,8 @@ export function fireplace(scene: THREE.Scene): Fire {
     return { sp, x: -0.28 + (i / 10) * 0.56 + ((i * 37) % 7) * 0.008, z: 0.04 + ((i * 13) % 5) * 0.03, w: 0.16 + ((i * 7) % 4) * 0.03, h: 0.32 + ((i * 11) % 5) * 0.06, rate: 0.9 + ((i * 17) % 7) * 0.12, phase: i * 0.37 };
   });
   const fire = new THREE.PointLight(0xff8a3a, 6, 7, 1.6); fire.position.set(0, 0.8, 0.9); g.add(fire);
-  if (currentQuality().extraShadows) shadow(fire, 512, 0.1, 4);
+  if (currentQuality().extraShadows) { shadow(fire, 512, 0.1, 4); fire.userData.extraShadow = true; }
   const halo = glow(0xff7a2a, 1.6, 0.35); halo.position.set(0, 0.7, 0.45); g.add(halo);
-  const inner = new THREE.PointLight(0xff7a2a, 1.6, 1.3, 1.6); inner.position.set(0, 0.55, 0.12); g.add(inner);
   // Real fire: licensed footage of burning logs, looped, laid in the firebox with
   // additive blending so its black drops away and only the flames show. Until it
   // plays (or if it cannot), the animated flames above stand in.
@@ -187,7 +187,6 @@ export function fireplace(scene: THREE.Scene): Fire {
         sample(t);
         const lv = level;
         fire.intensity += (5.2 * lv - fire.intensity) * 0.35;
-        inner.intensity = 1.5 * lv;
         halo.material.opacity = 0.28 + 0.06 * lv;
         return;
       }
@@ -198,7 +197,6 @@ export function fireplace(scene: THREE.Scene): Fire {
         f.sp.material.opacity = Math.sin(Math.PI * Math.min(1, c * 1.3)) * 0.85;
       }
       fire.intensity = 5 + Math.sin(t * 11) * 0.6 + Math.sin(t * 17.3) * 0.4;
-      inner.intensity = 1.5 + Math.sin(t * 13.7) * 0.3;
       halo.material.opacity = 0.3 + 0.05 * Math.sin(t * 9.1);
     },
   };
@@ -219,7 +217,7 @@ export function arcLamp(scene: THREE.Scene): void {
   const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), new THREE.MeshBasicMaterial({ color: 0xfff0d0, toneMapped: false }));
   bulb.rotation.x = Math.PI / 2; bulb.position.set(-1.3, 2.33, -0.76); scene.add(bulb);
   const light = new THREE.SpotLight(0xffd59a, 16, 0, 1.15, 0.75, 1.4); light.position.set(-1.3, 2.28, -0.76); light.target.position.set(-1.1, -0.7, -0.5); scene.add(light, light.target);
-  if (currentQuality().extraShadows) shadow(light, 1024, 0.1, 6);
+  if (currentQuality().extraShadows) { shadow(light, 1024, 0.1, 6); light.userData.extraShadow = true; }
   const halo = glow(0xffd9a0, 0.9, 0.45); halo.position.set(-1.3, 2.25, -0.76); scene.add(halo);
 }
 
@@ -248,78 +246,4 @@ export function plants(scene: THREE.Scene): void {
     const v = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.008, 0.5 + (i % 3) * 0.25, 5), leaf);
     const a = i * 0.7; v.position.set(hx + Math.cos(a) * 0.14, 1.75 - (i % 3) * 0.1, hz + Math.sin(a) * 0.14); scene.add(v);
   }
-}
-
-/**
- * The front door and its entry, after the Japanese genkan: a defined place to
- * arrive. A cased teak door with three horizontal reveals and brass hardware; a
- * walnut threshold and a sisal mat; a low floating teak bench beside it with a
- * glazed bowl for keys, one branch in a shallow black dish, and slippers beneath;
- * above the bench a single hanging scroll with a brushed ink circle. One of each,
- * with space left around them.
- */
-export function entry(scene: THREE.Scene): void {
-  const Z = 6, brass = std({ color: 0xc9a24a, metalness: 0.9, roughness: 0.28 });
-  const trim = woodMat('walnut', 2.2, 0.1, 0x6a5040);
-  const g = new THREE.Group(); g.name = 'entry'; scene.add(g);
-  const put = <T extends THREE.Object3D>(o: T, x: number, y: number, z: number): T => { o.position.set(x, y, z); g.add(o); return o; };
-  // Door leaf (1.0 x 2.1 m) in a walnut casing, proud of the boards.
-  put(woodBox('teak', 1.0, 2.1, 0.05, 0xd06030), 0, 1.05, Z - 0.03);
-  for (const x of [-0.545, 0.545]) put(new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.18, 0.04), trim), x, 1.09, Z - 0.035);
-  put(new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.09, 0.04), trim), 0, 2.185, Z - 0.035);
-  // Three horizontal reveals across the leaf, the house's low lines carried onto the door.
-  const groove = std({ color: 0x2a1006, roughness: 0.8 });
-  for (const y of [0.62, 1.22, 1.82]) put(new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.012, 0.004), groove), 0, y, Z - 0.056);
-  // Brass knob on a round rose, and a deadbolt thumb-turn above it.
-  const knobX = -0.4;
-  const rose = put(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.008, 28), brass), knobX, 0.96, Z - 0.06); rose.rotation.x = Math.PI / 2;
-  const neck = put(new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, 0.045, 16), brass), knobX, 0.96, Z - 0.085); neck.rotation.x = Math.PI / 2;
-  const knob = put(new THREE.Mesh(new THREE.SphereGeometry(0.029, 24, 16), brass), knobX, 0.96, Z - 0.118); knob.scale.z = 0.75;
-  const bolt = put(new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.008, 24), brass), knobX, 1.16, Z - 0.06); bolt.rotation.x = Math.PI / 2;
-  put(new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.034, 0.014), brass), knobX, 1.16, Z - 0.07);
-  // Threshold and a sisal mat with a dark border.
-  put(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.018, 0.12), woodMat('walnut', 1.1, 0.12)), 0, 0.009, Z - 0.08);
-  const sisal = canvasTex(256, 160, (c) => {
-    c.fillStyle = '#3a2a1a'; c.fillRect(0, 0, 256, 160);
-    c.fillStyle = '#b39b72'; c.fillRect(10, 10, 236, 140);
-    for (let y = 10; y < 150; y += 4) for (let x = 10; x < 246; x += 6) { c.fillStyle = (x / 6 + y / 4) % 2 ? 'rgba(120,96,60,.45)' : 'rgba(210,190,150,.35)'; c.fillRect(x, y, 5, 3); }
-  });
-  const mat = put(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.012, 0.7), [lam({ color: 0x3a2a1a }), lam({ color: 0x3a2a1a }), std({ map: sisal, roughness: 1 }), lam({ color: 0x3a2a1a }), lam({ color: 0x3a2a1a }), lam({ color: 0x3a2a1a })]), 0, 0.006, Z - 0.55);
-  mat.receiveShadow = true;
-
-  // A low floating teak bench (genkan bench) beside the door, on two dark plinths.
-  const BX = 1.75, BZ = Z - 0.25;
-  put(woodBox('teak', 1.3, 0.05, 0.36), BX, 0.42, BZ);
-  put(woodBox('teak', 1.3, 0.025, 0.34), BX, 0.12, BZ); // a slatted shelf for shoes
-  const plinth = std({ color: 0x15100c, roughness: 0.7 });
-  for (const dx of [-0.5, 0.5]) put(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.395, 0.3), plinth), BX + dx, 0.1975, BZ);
-  // A glazed tenmoku bowl for keys.
-  const glaze = std({ color: 0x3a1c0c, roughness: 0.18, metalness: 0.05 });
-  const V2 = (x: number, y: number) => new THREE.Vector2(x, y);
-  put(new THREE.Mesh(new THREE.LatheGeometry([V2(0.001, 0), V2(0.035, 0), V2(0.07, 0.03), V2(0.085, 0.06), V2(0.08, 0.062), V2(0.065, 0.032), V2(0.03, 0.008), V2(0.001, 0.008)], 40), glaze), BX - 0.35, 0.445, BZ + 0.02);
-  // Ikebana: one curved branch with a few blossoms, standing in a shallow black dish (suiban).
-  const dish = std({ color: 0x0e0d0c, roughness: 0.25 });
-  put(new THREE.Mesh(new THREE.LatheGeometry([V2(0.001, 0), V2(0.12, 0), V2(0.13, 0.035), V2(0.12, 0.035), V2(0.11, 0.008), V2(0.001, 0.008)], 40), dish), BX + 0.3, 0.445, BZ);
-  const branchPts = [[0, 0, 0], [0.01, 0.12, 0.01], [0.05, 0.28, -0.02], [0.14, 0.42, 0.0], [0.26, 0.5, 0.03], [0.34, 0.52, 0.05]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
-  const bark = std({ color: 0x2a1c12, roughness: 0.9 });
-  put(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(branchPts), 40, 0.006, 6), bark), BX + 0.28, 0.455, BZ);
-  const petal = lam({ color: 0xf2d6d8 }), bud = lam({ color: 0xc8506a });
-  const blooms: [number, number, number, boolean][] = [[0.05, 0.27, -0.02, true], [0.12, 0.4, 0.0, true], [0.2, 0.47, 0.02, false], [0.3, 0.515, 0.045, true], [0.015, 0.16, 0.012, false]];
-  for (const [x, y, z, open] of blooms) put(new THREE.Mesh(new THREE.SphereGeometry(open ? 0.016 : 0.009, 10, 8), open ? petal : bud), BX + 0.28 + x, 0.455 + y, BZ + z);
-  // Slippers under the bench, set side by side, toes out.
-  const felt = lam({ color: 0x4a3a2c });
-  for (const dx of [-0.07, 0.07]) { const s = put(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), felt), BX - 0.05 + dx, 0.135, BZ + 0.02); s.scale.set(0.045, 0.03, 0.12); }
-  // A hanging scroll above the bench: cream paper, one brushed ink circle (enso), on a dowel.
-  const scroll = canvasTex(256, 640, (c) => {
-    c.fillStyle = '#5a4a36'; c.fillRect(0, 0, 256, 640);
-    c.fillStyle = '#efe6d2'; c.fillRect(22, 70, 212, 500);
-    c.strokeStyle = 'rgba(20,16,12,.92)'; c.lineCap = 'round';
-    for (let k = 0; k < 3; k++) {
-      c.lineWidth = 15 - k * 4; c.globalAlpha = 0.85 - k * 0.2;
-      c.beginPath(); c.arc(128, 300 + k, 70 - k * 2, -1.2 + k * 0.05, 4.6 - k * 0.1); c.stroke();
-    }
-    c.globalAlpha = 1; c.fillStyle = '#a8321e'; c.fillRect(170, 470, 18, 22); // a red seal
-  });
-  put(new THREE.Mesh(new THREE.PlaneGeometry(0.42, 1.05), std({ map: scroll, roughness: 0.95, side: THREE.DoubleSide })), BX, 1.45, Z - 0.012).rotation.y = Math.PI;
-  for (const y of [1.975, 0.925]) { const d = put(new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.48, 10), std({ color: 0x1a120c, roughness: 0.5 })), BX, y, Z - 0.02); d.rotation.z = Math.PI / 2; }
 }

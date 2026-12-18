@@ -2,20 +2,26 @@ import * as THREE from 'three';
 import { woodBox, woodMat } from './woods';
 import { canvasTexture } from './textures';
 import type { Decor } from './decor';
+import { buildCutter, buildHumidor, buildLighter } from './cigar';
+import type { CabinetProps } from './smoking';
 
 /**
  * A walnut smoking cabinet against the back wall: closed cupboard below with a
  * brass "21+ ADULTS ONLY" plate, a glass-fronted case above lined in green felt.
  * Inside: a hookah with its hose coiled, a humidor of cigars with a cutter and a
- * table lighter beside it (cigar.ts), a glazed tobacco jar, and three pipes on a
- * rack. Tap the glass doors to open or close them.
+ * lighter on a brass tray beside it, a glazed tobacco jar, and three pipes on a
+ * rack. Tap the glass doors to open or close them; the cigar ritual is in smoking.ts.
  */
 
 export const CABINET = { x: 3.3, z: -5.97, w: 1.0, d: 0.45, h: 1.75, split: 0.85 };
 
+/** Leaning in to the open cabinet: close enough to see the humidor and the tray. */
+export const CABINET_CLOSE = { pos: new THREE.Vector3(3.55, 1.3, -5.24), look: new THREE.Vector3(3.55, 0.84, -5.76) };
+
 export interface Cabinet extends Decor {
   group: THREE.Group;
   clickables: THREE.Object3D[];
+  props: CabinetProps;
   toggle(open?: boolean): void;
   readonly open: boolean;
 }
@@ -98,7 +104,21 @@ export function buildCabinet(scene: THREE.Scene, reduced: boolean): Cabinet {
   const mouth = add(new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.013, 0.12, 14), brass), 0.03, 0.035, 0.155, hk);
   mouth.rotation.set(0, 0, Math.PI / 2 - 0.2);
 
-  // A glazed tobacco jar at the back (the humidor, cutter and lighter are in cigar.ts).
+  // The cigars: a humidor in the middle, and on a brass tray to its right the
+  // cutter and the lighter, with the tobacco jar behind.
+  const humidor = buildHumidor();
+  add(humidor.group, 0.07, split, 0.0);
+  const trayAt = new THREE.Vector3(0.335, split, 0.085);
+  const tray = add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.008, 0.12), brass), trayAt.x, split + 0.004, trayAt.z);
+  add(new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.004, 0.11), std({ color: 0x1e3a28, roughness: 1 })), trayAt.x, split + 0.009, trayAt.z); // a felt pad
+  tray.userData.noShadow = true;
+  const cutter = buildCutter();
+  add(cutter.group, trayAt.x - 0.055, split + 0.013, trayAt.z - 0.03);
+  cutter.group.rotation.set(-Math.PI / 2, 0, 0.3);
+  const lighter = buildLighter();
+  add(lighter.group, trayAt.x + 0.065, split + 0.011, trayAt.z - 0.035);
+  lighter.group.rotation.set(0, -0.3, 0);
+  const props: CabinetProps = { group, humidor, cutter, lighter, split, tray: new THREE.Vector3(trayAt.x, split, trayAt.z) };
   add(new THREE.Mesh(new THREE.LatheGeometry([V(0.001, 0), V(0.05, 0), V(0.062, 0.05), V(0.06, 0.12), V(0.045, 0.135), V(0.045, 0.14), V(0.001, 0.14)], 30), std({ color: 0x5a3418, roughness: 0.25 })), 0.4, split, -0.08);
   add(new THREE.Mesh(new THREE.LatheGeometry([V(0.001, 0), V(0.05, 0), V(0.05, 0.012), V(0.03, 0.03), V(0.012, 0.034), V(0.014, 0.05), V(0.001, 0.052)], 30), std({ color: 0x6a4020, roughness: 0.25 })), 0.4, split + 0.14, -0.08);
 
@@ -118,15 +138,22 @@ export function buildCabinet(scene: THREE.Scene, reduced: boolean): Cabinet {
   tin.rotation.y = 0.15;
   for (const o of [...clickables]) o.userData.action = { cabinet: true };
 
+  // A warm puck light under the shelf, as in a display cabinet. It fades up with the
+  // doors (its intensity changes, never its presence, so no shader rebuilds).
+  const puck = new THREE.PointLight(0xffc890, 0, 1.3, 1.6);
+  puck.position.set(0.05, split + 0.4, 0.12); group.add(puck);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.006, 20), std({ color: 0xfff0d0, emissive: 0xffd8a0, emissiveIntensity: 0.4 })), 0.05, split + 0.425, 0.12);
+
   let open = false, angle = 0;
   return {
-    group, clickables,
+    group, clickables, props,
     get open() { return open; },
     toggle(v) { open = v ?? !open; },
     tick(_t, dt) {
       const target = open ? 1.75 : 0;
       angle += (target - angle) * (reduced ? 1 : Math.min(1, dt * 4));
       doors[0].rotation.y = -angle; doors[1].rotation.y = angle;
+      puck.intensity = 1.6 * (angle / 1.75);
     },
   };
 }

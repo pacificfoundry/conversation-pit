@@ -1,455 +1,457 @@
 import * as THREE from 'three';
 import { canvasTexture, rng } from './textures';
 import { woodBox } from './woods';
-import type { Decor } from './decor';
 
 /**
- * Cigars: a humidor, a guillotine cutter and a table lighter in the smoking
- * cabinet, ashtrays to rest a lit cigar in (a chrome smoking stand at the fireside
- * chair's left hand, a thick amber glass tray on the pit's coffee table), and the
- * cigar itself: wrapper, band, a cap that the cutter takes off, a foot that glows
- * when you draw on it, ash that grows as it burns and drops when you rest it.
- * The smoke is a pool of soft sprites, shared by everything that smokes.
+ * Cigars and what goes with them: the cigar itself (a robusto, 5 x 50: 127 mm long,
+ * 19.8 mm across), the smoke it gives off, a cedar-lined humidor, a guillotine
+ * cutter, a brass flip-top lighter and ashtrays. The models are plain; the
+ * ritual is in smoking.ts.
  */
 
-/** A robusto, five inches by a 50 ring, in metres. */
-export const CIGAR = { L: 0.127, R: 0.0099 } as const;
+export const CIGAR_LEN = 0.127;
+export const CIGAR_R = 0.0099;
+/** How much of the cigar can burn before it is smoked down (metres). */
+export const BURN_MAX = 0.075;
+
+/** What the cigar has been through, shared by every copy of it on screen. */
+export interface CigarState { cut: boolean; lit: boolean; burnt: number; ash: number; heat: number }
+export const freshCigar = (): CigarState => ({ cut: false, lit: false, burnt: 0, ash: 0, heat: 0 });
+
+// ---------- textures ----------
+
+let wrapperTex: { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } | null = null;
+/** A Colorado wrapper leaf: oily brown with fine veins running diagonally round the cigar. */
+function wrapper(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  if (wrapperTex) return wrapperTex;
+  const r = rng(404);
+  const veins: [number, number, number][] = Array.from({ length: 26 }, () => [r() * 256, r() * 1024, 0.5 + r() * 1.4]);
+  const draw = (bump: boolean) => (g: CanvasRenderingContext2D, w: number, h: number) => {
+    g.fillStyle = bump ? '#808080' : '#5e3a1f'; g.fillRect(0, 0, w, h);
+    const rr = rng(405);
+    // Mottling: the leaf is never one colour.
+    for (let i = 0; i < 900; i++) {
+      const x = rr() * w, y = rr() * h, s = 6 + rr() * 22, v = rr();
+      g.fillStyle = bump ? `rgba(128,128,128,0)` : v < 0.5 ? `rgba(40,22,10,${0.06 + rr() * 0.1})` : `rgba(150,96,52,${0.05 + rr() * 0.08})`;
+      g.beginPath(); g.ellipse(x, y, s, s * 0.5, 0.6, 0, Math.PI * 2); g.fill();
+    }
+    // The wrapper's spiral seam and veins.
+    g.lineCap = 'round';
+    for (const [x0, y0, wd] of veins) {
+      g.strokeStyle = bump ? 'rgba(200,200,200,.8)' : 'rgba(120,76,40,.55)'; g.lineWidth = wd * 2;
+      g.beginPath(); g.moveTo(x0, y0); g.bezierCurveTo(x0 + 60, y0 + 60, x0 + 90, y0 + 150, x0 + 150, y0 + 240); g.stroke();
+    }
+    g.strokeStyle = bump ? 'rgba(60,60,60,.9)' : 'rgba(30,16,8,.5)'; g.lineWidth = 2;
+    for (let y = -256; y < h + 256; y += 128) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + 256); g.stroke(); }
+  };
+  const map = canvasTexture(256, 1024, draw(false));
+  const bump = canvasTexture(256, 1024, draw(true), false);
+  wrapperTex = { map, bump };
+  return wrapperTex;
+}
+
+let bandTex: THREE.CanvasTexture | null = null;
+/** A red and gold paper band with an embossed crest. */
+function band(): THREE.CanvasTexture {
+  bandTex ??= canvasTexture(512, 64, (g, w, h) => {
+    g.fillStyle = '#8a1414'; g.fillRect(0, 0, w, h);
+    const gold = g.createLinearGradient(0, 0, 0, h); gold.addColorStop(0, '#f3d27a'); gold.addColorStop(0.5, '#c8962e'); gold.addColorStop(1, '#f0cc70');
+    g.fillStyle = gold; g.fillRect(0, 0, w, 7); g.fillRect(0, h - 7, w, 7);
+    g.fillStyle = '#f6e7c0';
+    for (let x = 0; x < w; x += 16) { g.beginPath(); g.arc(x + 8, 14, 2, 0, Math.PI * 2); g.arc(x + 8, h - 14, 2, 0, Math.PI * 2); g.fill(); }
+    // The crest, on the side that faces out.
+    g.fillStyle = gold; g.beginPath(); g.ellipse(w * 0.25, h / 2, 26, 20, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#8a1414'; g.font = 'bold 22px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CP', w * 0.25, h / 2 + 1);
+    g.fillStyle = '#f3d27a'; g.font = 'bold 15px Georgia, serif'; g.fillText('HABANA · 1970', w * 0.62, h / 2 + 1);
+  });
+  return bandTex;
+}
+
+let tobaccoTex: THREE.CanvasTexture | null = null;
+/** The open end of the cigar: folded filler leaf, dark and fibrous. */
+function tobacco(): THREE.CanvasTexture {
+  tobaccoTex ??= canvasTexture(128, 128, (g, w, h) => {
+    const r = rng(77);
+    g.fillStyle = '#3a2412'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 300; i++) {
+      g.strokeStyle = `rgba(${110 + r() * 60},${70 + r() * 40},${30 + r() * 20},.5)`; g.lineWidth = 1 + r() * 2;
+      const a = r() * Math.PI * 2, x = w / 2 + Math.cos(a) * r() * 60, y = h / 2 + Math.sin(a) * r() * 60;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a + 1.5) * 10, y + Math.sin(a + 1.5) * 10); g.stroke();
+    }
+  });
+  return tobaccoTex;
+}
+
+let ashTex: THREE.CanvasTexture | null = null;
+/** Cigar ash: pale grey with darker rings where each draw burned. */
+function ash(): THREE.CanvasTexture {
+  ashTex ??= canvasTexture(128, 256, (g, w, h) => {
+    const r = rng(88);
+    g.fillStyle = '#b7b2aa'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 6 + r() * 10) { g.fillStyle = `rgba(70,66,60,${0.15 + r() * 0.25})`; g.fillRect(0, y, w, 1 + r() * 2); }
+    for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(${200 + r() * 55},${200 + r() * 50},${195 + r() * 45},.5)`; g.fillRect(r() * w, r() * h, 2, 2); }
+  });
+  return ashTex;
+}
+
+let softTex: THREE.CanvasTexture | null = null;
+/** A soft round puff, for smoke and glows. */
+export function puffTexture(): THREE.CanvasTexture {
+  softTex ??= canvasTexture(128, 128, (g, w, h) => {
+    const r = rng(12);
+    const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(0.45, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    // Wisps inside the puff, so it is not a flat disc.
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(0,0,0,${0.08 + r() * 0.12})`; g.beginPath(); g.ellipse(r() * w, r() * h, 6 + r() * 20, 3 + r() * 8, r() * 3, 0, Math.PI * 2); g.fill(); }
+  });
+  return softTex;
+}
+
+// ---------- the cigar ----------
+
+const V2 = (x: number, y: number) => new THREE.Vector2(x, y);
 
 /**
- * How a cigar burns, kept apart from the meshes so it can be tested: each puff
- * takes a few millimetres, it smoulders slowly between puffs, ash builds on the
- * foot and drops once it is long (or when tapped on an ashtray), and it is spent
- * at the band.
+ * One cigar on screen. Its axis is local +y: the head (the end you smoke from)
+ * at y = 0, the foot (the end you light) at y = CIGAR_LEN. update() shows the
+ * state: the cap snipped off, the foot glowing, the ash growing as it burns down.
  */
-export class CigarBurn {
-  static readonly PUFF = 0.0042;
-  static readonly IDLE = 0.00002; // metres a second, left alone
-  static readonly SPENT = 0.082; // burnt down to about an inch and a half from the head
-  static readonly ASH_DROP = 0.026;
-  cut = false;
-  lit = false;
-  burnt = 0;
-  ash = 0;
-  puffs = 0;
-  get spent(): boolean { return this.burnt >= CigarBurn.SPENT; }
-  /** How much is left to smoke, 1 down to 0. */
-  get left(): number { return Math.max(0, 1 - this.burnt / CigarBurn.SPENT); }
-  /** A draw: the foot burns faster, the ash grows, and a long ash falls. Returns true if ash dropped. */
-  puff(): boolean {
-    if (!this.lit || this.spent) return false;
-    this.puffs++;
-    return this.burn(CigarBurn.PUFF);
+export class CigarModel {
+  readonly group = new THREE.Group();
+  /** Where the smoke comes off: the burning end, in the group's space. */
+  readonly ember = new THREE.Object3D();
+  private body: THREE.Mesh;
+  private cap: THREE.Mesh;
+  private cutFace: THREE.Mesh;
+  private foot: THREE.Mesh;
+  private ring: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
+  private ashMesh: THREE.Mesh;
+  private glow: THREE.Sprite;
+
+  constructor() {
+    const { map, bump } = wrapper();
+    const leaf = new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 0.6, roughness: 0.62, metalness: 0, color: 0xffffff });
+    const L = CIGAR_LEN, R = CIGAR_R;
+    // The body, from just past the cap to the foot, a whisker narrower at the head.
+    this.body = new THREE.Mesh(new THREE.LatheGeometry([V2(R * 0.97, 0.006), V2(R, 0.03), V2(R, L)], 32, 0, Math.PI * 2), leaf);
+    // Lathe UVs run 0..1 round and along: set the wrapper to wrap round once and run its length.
+    this.group.add(this.body);
+    // The cap: a rounded end of wrapper leaf.
+    this.cap = new THREE.Mesh(new THREE.LatheGeometry([V2(0.0005, 0), V2(R * 0.55, 0.0012), V2(R * 0.85, 0.0035), V2(R * 0.97, 0.0065)], 32), leaf);
+    this.group.add(this.cap);
+    // Once cut: a flat face of filler where the cap was.
+    this.cutFace = new THREE.Mesh(new THREE.CircleGeometry(R * 0.96, 32), new THREE.MeshStandardMaterial({ map: tobacco(), roughness: 0.9 }));
+    this.cutFace.rotation.x = Math.PI / 2; this.cutFace.position.y = 0.0062; this.cutFace.visible = false;
+    this.group.add(this.cutFace);
+    // The band, a little way down from the head.
+    const b = band(); b.wrapS = THREE.RepeatWrapping;
+    const bandMesh = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.0004, R + 0.0004, 0.019, 32, 1, true), new THREE.MeshStandardMaterial({ map: b, roughness: 0.45, metalness: 0.15 }));
+    bandMesh.position.y = 0.024; this.group.add(bandMesh);
+    // The foot: open filler before it is lit, a glowing coal after.
+    this.foot = new THREE.Mesh(new THREE.CircleGeometry(R * 0.98, 32), new THREE.MeshStandardMaterial({ map: tobacco(), roughness: 0.9, emissive: 0xff5a10, emissiveIntensity: 0 }));
+    this.foot.rotation.x = -Math.PI / 2; this.group.add(this.foot);
+    // The burning ring just behind the ash, and the ash itself.
+    this.ring = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.002, R * 1.002, 0.004, 32, 1, true), new THREE.MeshStandardMaterial({ color: 0x1a0a04, emissive: 0xff4a0a, emissiveIntensity: 0, roughness: 1 }));
+    this.group.add(this.ring);
+    this.ashMesh = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.93, R * 0.99, 1, 32), new THREE.MeshStandardMaterial({ map: ash(), roughness: 1, color: 0xd8d2c8 }));
+    this.group.add(this.ashMesh);
+    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTexture(), color: 0xff6a1a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, opacity: 0 }));
+    this.glow.scale.setScalar(0.05); this.glow.raycast = () => {};
+    this.group.add(this.glow, this.ember);
+    for (const m of [this.body, this.cap, this.cutFace, bandMesh, this.foot, this.ring, this.ashMesh]) m.userData.noShadow = true;
   }
-  /** Smoulder for dt seconds. */
-  idle(dt: number): boolean { return this.lit && !this.spent ? this.burn(CigarBurn.IDLE * dt) : false; }
-  /** Rolled against the ashtray's edge: the ash comes away, a little stays on the foot. */
-  tap(): void { this.ash = Math.min(this.ash, 0.003); }
-  private burn(m: number): boolean {
-    const b = Math.min(CigarBurn.SPENT, this.burnt + m);
-    this.ash += b - this.burnt; this.burnt = b;
-    if (this.ash > CigarBurn.ASH_DROP) { this.ash = 0.004; return true; }
-    return false;
+
+  update(s: CigarState): void {
+    const L = CIGAR_LEN, end = L - s.burnt;
+    this.cap.visible = !s.cut; this.cutFace.visible = s.cut;
+    this.body.scale.y = end / L;
+    const lit = s.lit;
+    this.foot.position.y = end;
+    (this.foot.material as THREE.MeshStandardMaterial).emissiveIntensity = lit ? 0.6 + 2.4 * s.heat : 0;
+    (this.foot.material as THREE.MeshStandardMaterial).color.setHex(lit ? 0x2a1a10 : 0xffffff);
+    this.ring.visible = lit; this.ring.position.y = end - 0.001;
+    this.ring.material.emissiveIntensity = 0.5 + 2.5 * s.heat;
+    const a = lit ? Math.max(0.0015, s.ash) : 0;
+    this.ashMesh.visible = a > 0; this.ashMesh.scale.y = a; this.ashMesh.position.y = end + a / 2;
+    // With a long ash the coal shows only round its edge; the glow sits at the burn line.
+    this.foot.visible = !lit || a < 0.003;
+    this.glow.visible = lit; this.glow.position.y = end + 0.002;
+    this.glow.material.opacity = lit ? 0.18 + 0.7 * s.heat : 0;
+    this.glow.scale.setScalar(0.035 + 0.04 * s.heat);
+    this.ember.position.y = end + a;
   }
 }
+
+// ---------- smoke ----------
+
+const SMOKE_VERT = `
+attribute float aSize; attribute float aAlpha; attribute float aSpin;
+varying float vAlpha; varying float vSpin;
+uniform float uScale;
+void main() {
+  vAlpha = aAlpha; vSpin = aSpin;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = aSize * uScale / -mv.z;
+  gl_Position = projectionMatrix * mv;
+}`;
+const SMOKE_FRAG = `
+uniform sampler2D uMap; uniform vec3 uColor;
+varying float vAlpha; varying float vSpin;
+void main() {
+  vec2 p = gl_PointCoord - 0.5;
+  float c = cos(vSpin), s = sin(vSpin);
+  p = vec2(c * p.x - s * p.y, s * p.x + c * p.y) + 0.5;
+  float a = texture2D(uMap, p).a * vAlpha;
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(uColor, a);
+}`;
+
+interface Particle { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; size: number; grow: number; alpha: number; spin: number; spinRate: number }
+
+/**
+ * Smoke as one draw call: a pool of soft points that rise, curl, spread and thin
+ * out. emit() releases a thread of smoke from a point; burst() a mouthful.
+ */
+export class Smoke {
+  readonly points: THREE.Points;
+  private parts: Particle[] = [];
+  private geo = new THREE.BufferGeometry();
+  private pos: Float32Array; private size: Float32Array; private alpha: Float32Array; private spin: Float32Array;
+  private r = rng(97);
+  private t = 0;
+
+  /** max: pool size; scale: point size in pixels for a puff 1 m wide at 1 m. */
+  constructor(private max = 90, scale = 900, color = 0xc9ccd2) {
+    this.pos = new Float32Array(max * 3); this.size = new Float32Array(max); this.alpha = new Float32Array(max); this.spin = new Float32Array(max);
+    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    this.geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
+    this.geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1));
+    this.geo.setAttribute('aSpin', new THREE.BufferAttribute(this.spin, 1));
+    this.points = new THREE.Points(this.geo, new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: puffTexture() }, uColor: { value: new THREE.Color(color) }, uScale: { value: scale } },
+      vertexShader: SMOKE_VERT, fragmentShader: SMOKE_FRAG, transparent: true, depthWrite: false,
+    }));
+    this.points.frustumCulled = false; this.points.raycast = () => {}; this.points.renderOrder = 5;
+    this.geo.setDrawRange(0, 0);
+  }
+
+  /** Pixel scale follows the drawing resolution. */
+  setScale(s: number): void { (this.points.material as THREE.ShaderMaterial).uniforms.uScale.value = s; }
+
+  get active(): number { return this.parts.length; }
+
+  /** A thread of smoke rising from a point (in this object's parent space). */
+  emit(at: THREE.Vector3, strength = 1): void {
+    if (this.parts.length >= this.max) return;
+    const r = this.r;
+    this.parts.push({ p: at.clone(), v: new THREE.Vector3((r() - 0.5) * 0.01, 0.05 + r() * 0.03, (r() - 0.5) * 0.01), age: 0, life: 2.6 + r() * 1.6,
+      size: 0.012, grow: 0.05 + r() * 0.03, alpha: 0.32 * strength, spin: r() * 6, spinRate: (r() - 0.5) * 0.6 });
+  }
+
+  /** A mouthful let out at a point, heading one way and spreading. */
+  burst(at: THREE.Vector3, dir: THREE.Vector3, n = 22): void {
+    const r = this.r;
+    for (let i = 0; i < n && this.parts.length < this.max; i++) {
+      const v = dir.clone().multiplyScalar(0.25 + r() * 0.35).add(new THREE.Vector3((r() - 0.5) * 0.14, 0.03 + r() * 0.08, (r() - 0.5) * 0.14));
+      this.parts.push({ p: at.clone().addScaledVector(v, r() * 0.1), v, age: -i * 0.03, life: 2.2 + r() * 1.4, size: 0.04 + r() * 0.03, grow: 0.16 + r() * 0.12, alpha: 0.22 + r() * 0.12, spin: r() * 6, spinRate: (r() - 0.5) * 0.8 });
+    }
+  }
+
+  tick(dt: number): void {
+    this.t += dt;
+    let n = 0;
+    const keep: Particle[] = [];
+    for (const q of this.parts) {
+      q.age += dt;
+      if (q.age >= q.life) continue;
+      keep.push(q);
+      if (q.age < 0) continue;
+      // Warm smoke rises and slows; a lazy curl sways it side to side.
+      q.v.multiplyScalar(Math.exp(-dt * 0.9));
+      q.v.y += dt * 0.025;
+      const curl = Math.sin(this.t * 1.3 + q.spin * 2 + q.age * 2.2) * 0.012;
+      q.p.addScaledVector(q.v, dt); q.p.x += curl * dt; q.p.z += Math.cos(this.t * 1.1 + q.spin) * 0.008 * dt;
+      q.size += q.grow * dt; q.spin += q.spinRate * dt;
+      const k = q.age / q.life;
+      this.pos[n * 3] = q.p.x; this.pos[n * 3 + 1] = q.p.y; this.pos[n * 3 + 2] = q.p.z;
+      this.size[n] = q.size;
+      this.alpha[n] = q.alpha * Math.min(1, q.age * 4) * (1 - k) * (1 - k);
+      this.spin[n] = q.spin;
+      n++;
+    }
+    this.parts = keep;
+    this.geo.setDrawRange(0, n);
+    for (const a of ['position', 'aSize', 'aAlpha', 'aSpin']) (this.geo.getAttribute(a) as THREE.BufferAttribute).needsUpdate = true;
+  }
+}
+
+// ---------- the humidor, cutter, lighter and ashtrays ----------
 
 const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
-const V2 = (x: number, y: number) => new THREE.Vector2(x, y);
-/** A cylinder along +x from 0 to 1. */
-const alongX = (r0: number, r1: number, seg = 28) => new THREE.CylinderGeometry(r1, r0, 1, seg, 1, true).rotateZ(-Math.PI / 2).translate(0.5, 0, 0);
-const disc = (r: number, seg = 28) => new THREE.CircleGeometry(r, seg).rotateY(Math.PI / 2); // faces +x
+const brass = () => std({ color: 0xc9a24a, metalness: 0.9, roughness: 0.28 });
+const steel = () => std({ color: 0xd4d6da, metalness: 0.95, roughness: 0.22 });
 
-let shared: { wrapper: THREE.Texture; band: THREE.Texture; ash: THREE.Texture; ember: THREE.Texture; filler: THREE.Texture; glow: THREE.Texture; puff: THREE.Texture } | null = null;
-function textures() {
-  if (shared) return shared;
-  const r = rng(41);
-  shared = {
-    // A Colorado wrapper: mottled brown, fine veins along the leaf, a faint spiral seam.
-    wrapper: canvasTexture(256, 512, (g, w, h) => {
-      g.fillStyle = '#6b3f24'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 1400; i++) { const v = r(); g.fillStyle = `rgba(${v > 0.5 ? '140,86,48' : '58,32,18'},${0.12 + r() * 0.18})`; g.beginPath(); g.ellipse(r() * w, r() * h, 3 + r() * 14, 2 + r() * 6, r() * 3, 0, 7); g.fill(); }
-      g.strokeStyle = 'rgba(40,22,10,.35)'; g.lineWidth = 1;
-      for (let i = 0; i < 40; i++) { const x = r() * w; g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + 20 * (r() - 0.5), h * 0.3, x + 20 * (r() - 0.5), h * 0.6, x + 10 * (r() - 0.5), h); g.stroke(); }
-      g.strokeStyle = 'rgba(30,16,8,.5)'; g.lineWidth = 1.6;
-      g.beginPath(); for (let y = 0; y <= h; y += 4) g.lineTo((y * 0.9) % w, y); g.stroke();
-    }),
-    // An invented band: oxblood and gold, a crest and "FOSO" ("the pit").
-    band: canvasTexture(512, 64, (g, w, h) => {
-      g.fillStyle = '#7a1414'; g.fillRect(0, 0, w, h);
-      g.fillStyle = '#d8b25a'; g.fillRect(0, 4, w, 5); g.fillRect(0, h - 9, w, 5);
-      g.fillStyle = '#f0d488'; g.beginPath(); g.ellipse(w * 0.5, h / 2, 46, 22, 0, 0, 7); g.fill();
-      g.fillStyle = '#7a1414'; g.font = 'bold 26px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('FOSO', w * 0.5, h / 2 + 1);
-      g.fillStyle = '#f0d488'; g.font = 'bold 15px Georgia, serif'; g.fillText('HECHO A MANO', w * 0.2, h / 2 + 1); g.fillText('HECHO A MANO', w * 0.8, h / 2 + 1);
-    }),
-    // Ash: pale grey, ringed where each puff burned, darker flecks.
-    ash: canvasTexture(128, 128, (g, w, h) => {
-      g.fillStyle = '#b8b4ae'; g.fillRect(0, 0, w, h);
-      for (let y = 0; y < h; y += 5 + r() * 5) { g.fillStyle = `rgba(70,66,62,${0.2 + r() * 0.3})`; g.fillRect(0, y, w, 1 + r() * 2); }
-      for (let i = 0; i < 500; i++) { const v = 90 + r() * 140; g.fillStyle = `rgba(${v},${v},${v - 6},.5)`; g.fillRect(r() * w, r() * h, 2, 2); }
-    }),
-    ember: canvasTexture(128, 128, (g, w, h) => {
-      const gr = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
-      gr.addColorStop(0, '#ffd27a'); gr.addColorStop(0.5, '#ff6a1a'); gr.addColorStop(0.85, '#a81e08'); gr.addColorStop(1, '#3a0a04');
-      g.fillStyle = gr; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(40,10,4,${0.3 + r() * 0.4})`; g.beginPath(); g.arc(r() * w, r() * h, 1 + r() * 4, 0, 7); g.fill(); }
-    }),
-    filler: canvasTexture(128, 128, (g, w, h) => {
-      g.fillStyle = '#7a4a26'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 260; i++) { const v = r(); g.strokeStyle = `rgba(${v > 0.5 ? '150,100,56' : '50,28,12'},.6)`; g.lineWidth = 1 + r() * 2; g.beginPath(); const a = r() * 7, x = r() * w, y = r() * h; g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * 12, y + Math.sin(a) * 4, x + Math.cos(a + 0.6) * 20, y + Math.sin(a + 0.6) * 12); g.stroke(); }
-    }),
-    glow: canvasTexture(64, 64, (g, w, h) => {
-      const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-      gr.addColorStop(0, 'rgba(255,170,80,1)'); gr.addColorStop(0.3, 'rgba(255,90,20,.45)'); gr.addColorStop(1, 'rgba(255,60,10,0)');
-      g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    }),
-    // A puff of smoke: overlapping soft blobs, brighter at the heart.
-    puff: canvasTexture(128, 128, (g, w, h) => {
-      for (let i = 0; i < 14; i++) {
-        const a = r() * 7, d = r() * 26, x = w / 2 + Math.cos(a) * d, y = h / 2 + Math.sin(a) * d, s = 18 + r() * 26;
-        const gr = g.createRadialGradient(x, y, 0, x, y, s);
-        gr.addColorStop(0, 'rgba(255,255,255,.32)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-        g.fillStyle = gr; g.fillRect(0, 0, w, h);
-      }
-    }),
-  };
-  shared.wrapper.wrapS = shared.wrapper.wrapT = THREE.RepeatWrapping;
-  shared.band.wrapS = THREE.RepeatWrapping;
-  return shared;
-}
+export interface Humidor { group: THREE.Group; lid: THREE.Group; cigars: CigarModel[]; clickables: THREE.Object3D[] }
 
-/**
- * One cigar, head at the origin, lying along +x to the foot. It shortens as it
- * burns: the wrapper is scaled, the foot, ember and ash move with it.
- */
-export class Cigar {
-  readonly group = new THREE.Group();
-  readonly burn = new CigarBurn();
-  /** How hot the foot is: 0 cold, about 0.3 smouldering, 1 drawing hard. */
-  heat = 0;
-  private body: THREE.Mesh; private cap: THREE.Mesh; private cutFace: THREE.Mesh; private foot: THREE.Mesh;
-  private ember: THREE.Mesh; private emberMat: THREE.MeshStandardMaterial; private ashBody: THREE.Mesh; private ashEnd: THREE.Mesh;
-  private glow: THREE.Sprite; private ashMat: THREE.MeshStandardMaterial;
-  /** What a tap on the cigar hits (the whole length, a little fattened). */
-  readonly hitBox: THREE.Mesh;
-
-  constructor(readonly id: number) {
-    const t = textures(), { L, R } = CIGAR;
-    this.group.name = 'cigar';
-    const wrapper = std({ map: t.wrapper, roughness: 0.62, color: 0xffffff });
-    this.body = new THREE.Mesh(alongX(R, R), [wrapper]);
-    // The head: a rounded cap, tapering in to the very end.
-    const capGeo = new THREE.LatheGeometry([V2(R, 0), V2(R * 0.96, 0.004), V2(R * 0.78, 0.0075), V2(R * 0.42, 0.0095), V2(0.0005, 0.0101)], 24).rotateZ(Math.PI / 2);
-    this.cap = new THREE.Mesh(capGeo, wrapper);
-    // Once cut: a clean face of filler leaf, a few millimetres back.
-    this.cutFace = new THREE.Mesh(disc(R * 0.99).rotateY(Math.PI), std({ map: t.filler, roughness: 0.9 }));
-    this.cutFace.position.x = 0.0025; this.cutFace.visible = false;
-    const band = new THREE.Mesh(alongX(R * 1.035, R * 1.035, 32), std({ map: t.band, roughness: 0.35, metalness: 0.15 }));
-    band.scale.x = 0.019; band.position.x = 0.017;
-    this.foot = new THREE.Mesh(disc(R * 0.995), std({ map: t.filler, roughness: 0.9 }));
-    this.emberMat = std({ map: t.ember, emissiveMap: t.ember, emissive: 0xff5a14, emissiveIntensity: 0, color: 0x2a1a12, roughness: 1 });
-    this.ember = new THREE.Mesh(alongX(R * 1.0, R * 0.985, 24), this.emberMat);
-    this.ember.scale.x = 0.003;
-    const ashMat = this.ashMat = std({ map: t.ash, roughness: 1, color: 0xd8d4ce });
-    this.ashBody = new THREE.Mesh(alongX(R * 0.985, R * 0.93, 24), ashMat);
-    this.ashEnd = new THREE.Mesh(disc(R * 0.93), ashMat);
-    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: t.glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, toneMapped: false }));
-    this.glow.scale.setScalar(0.05);
-    // A closed box, so a tap along the cigar's length (seen end on) still lands on it.
-    this.hitBox = new THREE.Mesh(new THREE.BoxGeometry(1, R * 4.4, R * 4.4).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ visible: false }));
-    this.hitBox.scale.x = L;
-    this.hitBox.userData.cigar = id;
-    for (const m of [this.body, this.cap, this.cutFace, band, this.foot, this.ember, this.ashBody, this.ashEnd]) { m.castShadow = true; this.group.add(m); }
-    this.group.add(this.glow, this.hitBox);
-    this.update();
-  }
-
-  /** Where the foot is now (cigar space): the burning end, before any ash. */
-  get footX(): number { return CIGAR.L - this.burn.burnt; }
-  /** The very tip, ash and all (cigar space). */
-  tip(out = new THREE.Vector3()): THREE.Vector3 { return out.set(this.footX + this.burn.ash + 0.002, 0, 0); }
-
-  /** Bring the meshes into line with the burn and the heat. */
-  update(): void {
-    const b = this.burn, fx = this.footX;
-    this.cap.visible = !b.cut; this.cutFace.visible = b.cut;
-    this.body.scale.x = fx; this.body.position.x = 0;
-    this.foot.position.x = fx; this.foot.visible = !b.lit && b.burnt === 0;
-    this.ember.visible = b.lit || b.burnt > 0;
-    this.ember.position.x = fx - 0.0015;
-    const ash = Math.max(b.ash, b.lit || b.burnt > 0 ? 0.0012 : 0);
-    this.ashBody.visible = this.ashEnd.visible = ash > 0;
-    // A fresh light glows across the whole foot; once ash builds, only the ring shows.
-    this.ashEnd.material = ash < 0.004 && b.lit ? this.emberMat : this.ashMat;
-    this.ashBody.position.x = fx + 0.0015; this.ashBody.scale.x = ash;
-    this.ashEnd.position.x = fx + 0.0015 + ash;
-    const h = b.lit ? this.heat : 0;
-    this.emberMat.emissiveIntensity = 0.15 + h * 5;
-    this.emberMat.color.setRGB(0.16 + h * 0.4, 0.1, 0.07);
-    (this.glow.material as THREE.SpriteMaterial).opacity = b.lit ? 0.12 + h * 0.75 : 0;
-    this.glow.position.set(fx + 0.002, 0, 0);
-    this.glow.scale.setScalar(0.028 + h * 0.03);
-    this.hitBox.scale.x = fx + ash;
-  }
-}
-
-/** Soft smoke from anything that burns: a fixed pool of sprites, oldest reused first. */
-export class Smoke {
-  readonly group = new THREE.Group();
-  private parts: { s: THREE.Sprite; m: THREE.SpriteMaterial; v: THREE.Vector3; age: number; life: number; s0: number; s1: number; a: number; spin: number; seed: number }[] = [];
-  private next = 0;
-  constructor(n: number, tint = 0xcfcac2) {
-    const t = textures();
-    for (let i = 0; i < n; i++) {
-      const m = new THREE.SpriteMaterial({ map: t.puff, color: tint, transparent: true, depthWrite: false, opacity: 0, toneMapped: false });
-      const s = new THREE.Sprite(m); s.visible = false; s.renderOrder = 3; s.raycast = () => {};
-      this.group.add(s);
-      this.parts.push({ s, m, v: new THREE.Vector3(), age: 0, life: 1, s0: 0, s1: 0, a: 0, spin: 0, seed: i * 1.37 });
-    }
-  }
-  emit(at: THREE.Vector3, v: THREE.Vector3, size0: number, size1: number, life: number, alpha: number): void {
-    const p = this.parts[this.next]; this.next = (this.next + 1) % this.parts.length;
-    p.s.position.copy(at); p.v.copy(v); p.age = 0; p.life = life; p.s0 = size0; p.s1 = size1; p.a = alpha;
-    p.spin = (Math.random() - 0.5) * 0.8; p.m.rotation = Math.random() * 6.28; p.s.visible = true;
-  }
-  get alive(): number { return this.parts.filter((p) => p.s.visible).length; }
-  tick(dt: number): void {
-    for (const p of this.parts) {
-      if (!p.s.visible) continue;
-      p.age += dt;
-      const k = p.age / p.life;
-      if (k >= 1) { p.s.visible = false; continue; }
-      // Rising, slowing, wandering as it goes: a lazy curl rather than a straight column.
-      p.v.multiplyScalar(Math.max(0, 1 - dt * 0.9));
-      p.v.y += dt * 0.012;
-      p.v.x += Math.sin(p.age * 2.1 + p.seed) * dt * 0.02;
-      p.v.z += Math.cos(p.age * 1.7 + p.seed) * dt * 0.02;
-      p.s.position.addScaledVector(p.v, dt);
-      p.s.scale.setScalar(p.s0 + (p.s1 - p.s0) * Math.sqrt(k));
-      p.m.rotation += p.spin * dt;
-      p.m.opacity = p.a * Math.min(1, k * 6) * (1 - k) * (1 - k);
-    }
-  }
-}
-
-/** Something that holds a cigar: the notch on its rim, and which way the cigar lies in it. */
-export interface Rest { notch: THREE.Vector3; inward: THREE.Vector3; cigar: Cigar | null; label: string; tray: THREE.Object3D }
-
-export interface Humidor {
-  group: THREE.Group;
-  readonly open: boolean;
-  toggle(open?: boolean): void;
-  /** The cigars lying in it (null where one has been taken). */
-  readonly slots: (Cigar | null)[];
-  take(i: number): Cigar | null;
-  /** A fresh cigar where one is missing. */
-  restock(): void;
-}
-
-export interface Smoking extends Decor {
-  clickables: THREE.Object3D[];
-  humidor: Humidor;
-  cutter: THREE.Group;
-  lighter: THREE.Group;
-  rests: Rest[];
-  /** Lay a cigar in a rest, lit end over the bowl. */
-  rest(c: Cigar, r: Rest): void;
-  /** Take a cigar out of its rest. */
-  lift(r: Rest): Cigar | null;
-  smoke: Smoke;
-}
-
-let cigarIds = 0;
-
-/** The cutter: a black double guillotine with a round mouth and two steel blades. */
-export function makeCutter(): THREE.Group {
-  const g = new THREE.Group(); g.name = 'cutter';
-  const shape = new THREE.Shape();
-  const w = 0.078, h = 0.038, rr = 0.016;
-  shape.moveTo(-w / 2 + rr, -h / 2); shape.lineTo(w / 2 - rr, -h / 2); shape.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + rr);
-  shape.lineTo(w / 2, h / 2 - rr); shape.quadraticCurveTo(w / 2, h / 2, w / 2 - rr, h / 2); shape.lineTo(-w / 2 + rr, h / 2);
-  shape.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - rr); shape.lineTo(-w / 2, -h / 2 + rr); shape.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + rr, -h / 2);
-  const hole = new THREE.Path(); hole.absarc(0, 0, 0.0125, 0, Math.PI * 2, true); shape.holes.push(hole);
-  const body = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: true, bevelSize: 0.0012, bevelThickness: 0.0012, bevelSegments: 2, curveSegments: 24 }), std({ color: 0x141414, roughness: 0.35, metalness: 0.4 }));
-  body.position.z = -0.003; g.add(body);
-  // The blades' bright edges, just visible round the mouth.
-  const steel = std({ color: 0xd8d8d8, metalness: 1, roughness: 0.18 });
-  for (const s of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.0016, 0.0042), steel); b.position.set(s * 0.016, 0, 0); b.name = `blade${s}`; g.add(b); }
-  return g;
-}
-
-/** A 1970s table lighter: a heavy brass urn with a chimney and a thumb wheel, and its flame. */
-export function makeLighter(): THREE.Group {
-  const g = new THREE.Group(); g.name = 'lighter';
-  const brass = std({ color: 0xc9a24a, metalness: 0.9, roughness: 0.25 });
-  g.add(new THREE.Mesh(new THREE.LatheGeometry([V2(0.001, 0), V2(0.026, 0), V2(0.03, 0.006), V2(0.026, 0.02), V2(0.022, 0.05), V2(0.019, 0.056), V2(0.001, 0.056)], 32), brass));
-  const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, 0.012, 16, 1, true), std({ color: 0xbfbfbf, metalness: 1, roughness: 0.3, side: THREE.DoubleSide }));
-  chimney.position.y = 0.062; g.add(chimney);
-  const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.004, 12), std({ color: 0x777777, metalness: 1, roughness: 0.5 }));
-  wheel.rotation.z = Math.PI / 2; wheel.position.set(0, 0.062, -0.012); g.add(wheel);
-  // The flame: a soft yellow tongue with a blue root, drawn additively, off until lit.
-  const flameTex = canvasTexture(64, 128, (c, w, h) => {
-    const gr = c.createRadialGradient(w / 2, h * 0.72, 2, w / 2, h * 0.6, h * 0.55);
-    gr.addColorStop(0, 'rgba(120,160,255,.9)'); gr.addColorStop(0.18, 'rgba(255,240,190,1)'); gr.addColorStop(0.5, 'rgba(255,170,60,.7)'); gr.addColorStop(1, 'rgba(255,90,20,0)');
-    c.fillStyle = gr; c.beginPath(); c.moveTo(w / 2, 0); c.quadraticCurveTo(w, h * 0.7, w / 2, h); c.quadraticCurveTo(0, h * 0.7, w / 2, 0); c.fill();
-  });
-  const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }));
-  flame.center.set(0.5, 0.05); flame.scale.set(0.016, 0.04, 1); flame.position.y = 0.066; flame.visible = false; flame.name = 'flame';
-  g.add(flame);
-  return g;
-}
-
-/**
- * The humidor and its tools on the cabinet's cupboard top (in the cabinet's own
- * space), and the two ashtrays. `fireside` maps the chair's local space to the room.
- */
-export function buildSmoking(scene: THREE.Scene, cabinet: THREE.Group, split: number, fireside: (x: number, y: number, z: number) => THREE.Vector3, reduced: boolean): Smoking {
+/** A mahogany humidor lined in Spanish cedar, with a brass hygrometer, holding five robustos. */
+export function buildHumidor(): Humidor {
+  const W = 0.24, H = 0.075, D = 0.17, T = 0.008;
+  const group = new THREE.Group(); group.name = 'humidor';
   const clickables: THREE.Object3D[] = [];
-  const t = textures();
-  // Taps are tested against meshes, not groups: tag every mesh of a thing.
-  const tag = (o: THREE.Object3D, action: object) => { o.traverse((m) => { m.userData.action = action; if ((m as THREE.Mesh).isMesh) clickables.push(m); }); return o; };
-
-  // Humidor: a mahogany box lined in Spanish cedar, five cigars in a row, a brass hygrometer on the lid.
-  const HW = 0.24, HD = 0.17, HH = 0.056, wall = 0.009;
-  const humidorG = new THREE.Group(); humidorG.name = 'humidor';
-  humidorG.position.set(0.135, split, 0.03); cabinet.add(humidorG);
-  const cedar = std({ color: 0xc08a5a, roughness: 0.8, emissive: 0x2a1406 }); // lit a little by the cabinet's strip light
-  const floor = woodBox('mahogany', HW, 0.008, HD); floor.position.y = 0.004; humidorG.add(floor);
-  for (const [w, d, x, z] of [[HW, wall, 0, -HD / 2 + wall / 2], [HW, wall, 0, HD / 2 - wall / 2], [wall, HD, -HW / 2 + wall / 2, 0], [wall, HD, HW / 2 - wall / 2, 0]] as const) {
-    const side = woodBox('mahogany', w, HH, d); side.position.set(x, HH / 2, z); humidorG.add(side);
+  const cedar = std({ color: 0xc08a5a, roughness: 0.8 });
+  const add = (m: THREE.Object3D, x: number, y: number, z: number, p: THREE.Object3D = group) => { m.position.set(x, y, z); p.add(m); return m; };
+  // The box: a floor and four walls, mahogany outside, cedar inside.
+  add(woodBox('mahogany', W, T, D), 0, T / 2, 0);
+  for (const [w, d, x, z] of [[W, T, 0, D / 2 - T / 2], [W, T, 0, -D / 2 + T / 2], [T, D, W / 2 - T / 2, 0], [T, D, -W / 2 + T / 2, 0]] as const) {
+    clickables.push(add(woodBox('mahogany', w, H, d), x, H / 2, z));
   }
-  // A raised cedar tray inside, so the cigars lie level with the rim and show from across the room.
-  const BED = HH - CIGAR.R * 2 + 0.001;
-  const lining = new THREE.Mesh(new THREE.BoxGeometry(HW - wall * 2 - 0.001, BED - 0.008, HD - wall * 2 - 0.001), cedar); lining.position.y = 0.008 + (BED - 0.008) / 2; humidorG.add(lining);
+  add(new THREE.Mesh(new THREE.BoxGeometry(W - 2 * T, 0.002, D - 2 * T), cedar), 0, T + 0.001, 0);
   // The lid, hinged along the back edge.
-  const hinge = new THREE.Group(); hinge.position.set(0, HH, -HD / 2); humidorG.add(hinge);
-  const lid = woodBox('mahogany', HW + 0.004, 0.016, HD + 0.004); lid.position.set(0, 0.008, HD / 2); hinge.add(lid);
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(HW - 0.02, HD - 0.02).rotateX(Math.PI / 2), cedar); under.position.set(0, -0.0005, HD / 2); hinge.add(under);
-  const brass = std({ color: 0xc9a24a, metalness: 0.9, roughness: 0.28 });
-  const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.004, 28), [brass, std({ map: canvasTexture(64, 64, (g, w, h) => { g.fillStyle = '#efe6cf'; g.beginPath(); g.arc(w / 2, h / 2, w / 2, 0, 7); g.fill(); g.strokeStyle = '#2a1a0a'; g.lineWidth = 2; for (let k = 0; k < 11; k++) { const a = Math.PI * (0.8 + k * 0.14); g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * 22, h / 2 + Math.sin(a) * 22); g.lineTo(w / 2 + Math.cos(a) * 27, h / 2 + Math.sin(a) * 27); g.stroke(); } g.lineWidth = 2.5; g.beginPath(); g.moveTo(w / 2, h / 2); g.lineTo(w / 2 + 18, h / 2 - 14); g.stroke(); }), roughness: 0.3 }), brass]);
-  gauge.position.set(0, 0.018, HD / 2 + 0.02); hinge.add(gauge);
-  const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.012, 0.003), brass); clasp.position.set(0, HH - 0.004, HD / 2 + 0.0015); humidorG.add(clasp);
-  tag(humidorG, { cigar: 'box' });
-  const slots: (Cigar | null)[] = [];
-  const slotAt = (i: number) => new THREE.Vector3(-CIGAR.L / 2 + (i % 2) * 0.008, BED + CIGAR.R, -0.044 + i * 0.022);
-  const lay = (i: number) => {
-    const c = new Cigar(++cigarIds);
-    c.group.position.copy(slotAt(i)); c.group.rotation.set(0, 0, 0);
-    humidorG.add(c.group);
-    c.group.traverse((m) => { m.userData.action = { cigar: 'take', i }; });
-    clickables.push(c.hitBox);
-    slots[i] = c;
-  };
-  for (let i = 0; i < 5; i++) lay(i);
-  let open = false, lidA = 0;
-  const humidor: Humidor = {
-    group: humidorG,
-    get open() { return open; },
-    toggle(v) { open = v ?? !open; },
-    slots,
-    take(i) {
-      const c = slots[i]; if (!c) return null;
-      slots[i] = null; c.group.removeFromParent();
-      const k = clickables.indexOf(c.hitBox); if (k >= 0) clickables.splice(k, 1);
-      c.group.traverse((m) => { delete m.userData.action; });
-      return c;
-    },
-    restock() { const i = slots.indexOf(null); if (i >= 0) lay(i); },
-  };
-
-  // The cutter lying flat, and the lighter standing beside it, in front of the tobacco jar.
-  const cutter = makeCutter(); cutter.rotation.x = -Math.PI / 2; cutter.rotation.z = 0.5;
-  cutter.position.set(0.4, split + 0.0045, 0.12); cabinet.add(cutter); tag(cutter, { cigar: 'cutter' });
-  const lighter = makeLighter(); lighter.position.set(0.33, split, 0.1); cabinet.add(lighter); tag(lighter, { cigar: 'lighter' });
-  // A generous invisible target round each so a tap does not need to be exact.
-  for (const [o, s] of [[cutter, 0.07], [lighter, 0.075]] as const) {
-    const box = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), new THREE.MeshBasicMaterial({ visible: false }));
-    box.userData.action = (o as THREE.Object3D).userData.action; box.position.copy((o as THREE.Object3D).position); box.position.y += 0.03;
-    cabinet.add(box); clickables.push(box);
+  const lid = add(new THREE.Group(), 0, H, -D / 2) as THREE.Group;
+  const top = add(woodBox('mahogany', W + 0.006, 0.014, D + 0.006), 0, 0.007, D / 2, lid);
+  clickables.push(top);
+  add(new THREE.Mesh(new THREE.BoxGeometry(W - 0.02, 0.002, D - 0.02), cedar), 0, -0.001, D / 2, lid);
+  // A brass inlay line and a round hygrometer set in the lid.
+  const b = brass();
+  add(new THREE.Mesh(new THREE.BoxGeometry(W - 0.03, 0.0015, 0.003), b), 0, 0.0145, D / 2 - D * 0.32, lid);
+  const dial = canvasTexture(128, 128, (g, w, h) => {
+    g.fillStyle = '#f2e8d0'; g.beginPath(); g.arc(w / 2, h / 2, w / 2 - 2, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#2a1a10'; g.lineWidth = 2;
+    for (let i = 0; i <= 10; i++) { const a = Math.PI * (0.8 + i * 0.14); g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * 44, h / 2 + Math.sin(a) * 44); g.lineTo(w / 2 + Math.cos(a) * 54, h / 2 + Math.sin(a) * 54); g.stroke(); }
+    g.lineWidth = 3; g.beginPath(); g.moveTo(w / 2, h / 2); g.lineTo(w / 2 + Math.cos(Math.PI * 1.75) * 46, h / 2 + Math.sin(Math.PI * 1.75) * 46); g.stroke();
+    g.fillStyle = '#2a1a10'; g.font = 'bold 13px Georgia, serif'; g.textAlign = 'center'; g.fillText('70%', w / 2, h / 2 + 28);
+  });
+  const face = add(new THREE.Mesh(new THREE.CircleGeometry(0.017, 32), std({ map: dial, roughness: 0.4 })), 0, 0.0146, D / 2 + 0.02, lid);
+  face.rotation.x = -Math.PI / 2;
+  const bezel = add(new THREE.Mesh(new THREE.TorusGeometry(0.0175, 0.0018, 8, 32), b), 0, 0.0146, D / 2 + 0.02, lid);
+  bezel.rotation.x = Math.PI / 2;
+  // A brass clasp at the front.
+  clickables.push(add(new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.012, 0.003), b), 0, -0.004, D + 0.004, lid));
+  // Five robustos side by side, lying left to right.
+  const cigars: CigarModel[] = [];
+  for (let i = 0; i < 5; i++) {
+    const c = new CigarModel();
+    c.group.rotation.z = -Math.PI / 2; // head to the left
+    c.group.position.set(-CIGAR_LEN / 2, T + 0.002 + CIGAR_R, -D / 2 + T + 0.018 + i * 0.0275);
+    c.update(freshCigar());
+    group.add(c.group); cigars.push(c);
+    c.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) clickables.push(o); });
   }
+  return { group, lid, cigars, clickables };
+}
 
-  // Ashtrays. Amber glass, thick and heavy, with notches in the rim.
-  const amber = new THREE.MeshPhysicalMaterial({ color: 0xc8701a, roughness: 0.08, metalness: 0, transmission: 0, transparent: true, opacity: 0.82, clearcoat: 1, clearcoatRoughness: 0.1 });
-  const ashBed = std({ color: 0x8e8a84, roughness: 1, map: t.ash });
-  const tray = (r: number, h: number) => {
-    const g = new THREE.Group();
-    // A heavy round dish: thick walls, a shallow well.
-    const prof = [V2(0.001, 0), V2(r * 0.92, 0), V2(r, h * 0.2), V2(r, h), V2(r * 0.72, h), V2(r * 0.66, h * 0.45), V2(0.001, h * 0.42)];
-    g.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 48), amber));
-    const bed = new THREE.Mesh(new THREE.CircleGeometry(r * 0.64, 32).rotateX(-Math.PI / 2), ashBed); bed.position.y = h * 0.44; g.add(bed);
-    return g;
+export interface Cutter { group: THREE.Group; blades: [THREE.Mesh, THREE.Mesh]; snip(k: number): void }
+
+/** A double-bladed guillotine cutter: a steel body with two finger holes and a 20 mm hole for the cigar. */
+export function buildCutter(): Cutter {
+  const group = new THREE.Group(); group.name = 'cutter';
+  const s = steel();
+  const ring = (x: number, r: number) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0032, 10, 28), s); m.position.x = x; return m; };
+  // Two blades, each a flat plate with a finger loop, sliding across each other.
+  const blade = (sign: number) => {
+    const sh = new THREE.Shape();
+    sh.moveTo(-0.022, -0.014); sh.lineTo(0.022, -0.014); sh.lineTo(0.022, 0.014); sh.lineTo(-0.022, 0.014); sh.lineTo(-0.022, -0.014);
+    const hole = new THREE.Path(); hole.absarc(0, 0, 0.0105, 0, Math.PI * 2, true); sh.holes.push(hole);
+    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.0018, bevelEnabled: false }), s);
+    m.position.z = sign * 0.0012;
+    m.add(ring(sign * 0.034, 0.0105));
+    return m;
   };
-  const rests: Rest[] = [];
-  const addRest = (g: THREE.Group, notchLocal: THREE.Vector3, label: string) => {
-    g.updateMatrixWorld(true);
-    const notch = g.localToWorld(notchLocal.clone());
-    const centre = g.localToWorld(new THREE.Vector3(0, notchLocal.y, 0));
-    const inward = centre.sub(notch).setY(0).normalize();
-    const r: Rest = { notch, inward, cigar: null, label, tray: g };
-    tag(g, { cigar: 'tray', i: rests.length });
-    rests.push(r);
-  };
-
-  // Fireside: a chrome smoking stand at the chair's left hand (the sitter's left is
-  // the chair's +x), the tray on a slim column over a weighted base.
-  const stand = new THREE.Group(); stand.name = 'smoking-stand';
-  const chrome = std({ color: 0xe8e8e8, metalness: 1, roughness: 0.12 });
-  stand.add(new THREE.Mesh(new THREE.LatheGeometry([V2(0.001, 0.0), V2(0.15, 0), V2(0.15, 0.012), V2(0.11, 0.03), V2(0.02, 0.04), V2(0.001, 0.04)], 48), chrome));
-  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.52, 20), chrome); col.position.y = 0.3; stand.add(col);
-  const cup = new THREE.Mesh(new THREE.LatheGeometry([V2(0.011, 0), V2(0.05, 0.02), V2(0.07, 0.03), V2(0.001, 0.03)], 32), chrome); cup.position.y = 0.55; stand.add(cup);
-  const top = tray(0.085, 0.034); top.position.y = 0.58; stand.add(top);
-  const at = fireside(0.48, 0.03, 0.92); // forward of the left arm, beside the ottoman, so it is in view from the seat
-  // The notch a quarter turn from the chair, so a resting cigar lies across the seated view, not end on.
-  stand.position.copy(at); stand.rotation.y = Math.atan2(fireside(0, 0, 0).x - at.x, fireside(0, 0, 0).z - at.z) + Math.PI / 2;
-  scene.add(stand);
-  addRest(top, new THREE.Vector3(0, 0.034, 0.075), 'the smoking stand');
-
-  // The pit: on the coffee table's glass, in view from the seat.
-  const pitTray = tray(0.08, 0.032); pitTray.position.set(-0.35, -0.33, 0.2); pitTray.rotation.y = 0.33; scene.add(pitTray); // the cigar lies across the view from the seat
-  addRest(pitTray, new THREE.Vector3(0, 0.032, 0.072), 'the coffee table ashtray');
-  for (const g of [stand, pitTray]) g.traverse((m) => { if ((m as THREE.Mesh).isMesh) { m.castShadow = true; m.receiveShadow = true; } });
-
-  // Smoke for cigars that are resting, in the room.
-  const smoke = new Smoke(60); scene.add(smoke.group);
-  const tmp = new THREE.Vector3(), up = new THREE.Vector3();
-  let emitT = 0;
-
-  const rest = (c: Cigar, r: Rest) => {
-    r.cigar = c; c.burn.tap(); c.heat = 0.25;
-    // Lying in the notch, a little over half its length on the bowl side, tipped down to the foot.
-    const len = c.footX;
-    c.group.position.copy(r.notch).addScaledVector(r.inward, -len * 0.45); c.group.position.y += CIGAR.R * 0.6;
-    c.group.rotation.set(0, Math.atan2(-r.inward.z, r.inward.x), -0.06);
-    scene.add(c.group);
-    c.group.traverse((m) => { m.userData.action = { cigar: 'rest', i: rests.indexOf(r) }; });
-    clickables.push(c.hitBox);
-    c.update();
-  };
-  const lift = (r: Rest) => {
-    const c = r.cigar; if (!c) return null;
-    r.cigar = null; c.group.removeFromParent();
-    const k = clickables.indexOf(c.hitBox); if (k >= 0) clickables.splice(k, 1);
-    c.group.traverse((m) => { delete m.userData.action; });
-    return c;
-  };
-
+  const a = blade(1), b = blade(-1);
+  group.add(a, b);
   return {
-    clickables, humidor, cutter, lighter, rests, rest, lift, smoke,
-    tick(_t, dt) {
-      lidA += ((open ? 1.75 : 0) - lidA) * (reduced ? 1 : Math.min(1, dt * 5));
-      hinge.rotation.x = -lidA;
-      emitT += dt;
-      const emit = emitT > 0.16; if (emit) emitT = 0;
-      for (const r of rests) {
-        const c = r.cigar; if (!c) continue;
-        c.burn.idle(dt);
-        c.heat += (0.22 + Math.sin(performance.now() / 700 + c.id) * 0.04 - c.heat) * Math.min(1, dt * 2);
-        c.update();
-        // A thin blue-grey ribbon from the foot while it is lit.
-        if (emit && c.burn.lit && !reduced) {
-          c.group.localToWorld(c.tip(tmp));
-          smoke.emit(tmp, up.set((Math.random() - 0.5) * 0.01, 0.07 + Math.random() * 0.02, (Math.random() - 0.5) * 0.01), 0.012, 0.13, 4.2, 0.32);
-        }
-      }
-      smoke.tick(dt);
+    group, blades: [a, b],
+    /** 0: open; 1: closed through the cigar. */
+    snip(k) { a.position.x = k * 0.0105; b.position.x = -k * 0.0105; },
+  };
+}
+
+export interface Lighter { group: THREE.Group; lid: THREE.Group; flame: THREE.Sprite; set(open: number, flame: number): void }
+
+/** A brass flip-top lighter: the lid swings back, the wheel strikes, a soft yellow flame. */
+export function buildLighter(): Lighter {
+  const group = new THREE.Group(); group.name = 'lighter';
+  const W = 0.038, H = 0.04, D = 0.013, LID = 0.017;
+  const b = brass();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), b); body.position.y = H / 2; group.add(body);
+  // The chimney and wheel, seen when the lid is open.
+  const chim = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.014, 0.011), steel()); chim.position.set(-0.006, H + 0.007, 0); group.add(chim);
+  const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.006, 16), steel()); wheel.rotation.x = Math.PI / 2; wheel.position.set(0.008, H + 0.008, 0); group.add(wheel);
+  // The lid, hinged on the right.
+  const lid = new THREE.Group(); lid.position.set(W / 2, H, 0); group.add(lid);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(W, LID, D + 0.0005), b); top.position.set(-W / 2, LID / 2, 0); lid.add(top);
+  const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, opacity: 0 }));
+  flame.scale.set(0.016, 0.034, 1); flame.position.set(-0.006, H + 0.03, 0); flame.raycast = () => {}; group.add(flame);
+  return {
+    group, lid, flame,
+    set(open, f) {
+      lid.rotation.z = -open * 2.0;
+      flame.visible = f > 0.01; flame.material.opacity = f;
+      flame.scale.set(0.016 * (0.8 + 0.2 * f), 0.034 * f, 1);
     },
   };
+}
+
+let flameTex: THREE.CanvasTexture | null = null;
+function flameTexture(): THREE.CanvasTexture {
+  flameTex ??= canvasTexture(64, 128, (g, w, h) => {
+    g.filter = 'blur(2px)';
+    const gr = g.createRadialGradient(w / 2, h * 0.8, 1, w / 2, h * 0.6, h * 0.55);
+    gr.addColorStop(0, 'rgba(140,170,255,1)'); gr.addColorStop(0.12, 'rgba(255,250,220,1)'); gr.addColorStop(0.5, 'rgba(255,190,80,.85)'); gr.addColorStop(1, 'rgba(255,120,30,0)');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(w / 2, 6); g.bezierCurveTo(w * 0.85, h * 0.45, w * 0.8, h * 0.85, w / 2, h - 6); g.bezierCurveTo(w * 0.2, h * 0.85, w * 0.15, h * 0.45, w / 2, 6); g.fill();
+  });
+  return flameTex;
+}
+
+export interface Ashtray {
+  group: THREE.Group;
+  /** The front rest: the notch in the rim (room space), and the way in towards the bowl, level. */
+  rest: { pos: THREE.Vector3; inward: THREE.Vector3 };
+}
+
+function restOf(tray: THREE.Object3D, R: number, H: number): Ashtray['rest'] {
+  tray.updateWorldMatrix(true, false);
+  const pos = tray.localToWorld(new THREE.Vector3(0, H, R * 0.87));
+  const inward = tray.localToWorld(new THREE.Vector3(0, H, 0)).sub(pos).setY(0).normalize();
+  return { pos, inward };
+}
+
+/**
+ * A heavy smoked-glass ashtray, round, with three cigar rests cut in its rim.
+ * Put at a point on a surface (its base on y), turned by yaw.
+ */
+export function tableAshtray(scene: THREE.Object3D, x: number, y: number, z: number, yaw: number, tint = 0x6a3a1a): Ashtray {
+  const group = new THREE.Group(); group.position.set(x, y, z); group.rotation.y = yaw; scene.add(group);
+  const R = 0.085, H = 0.032;
+  const glass = std({ color: tint, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.78, envMapIntensity: 1.6 });
+  const bowl = new THREE.Mesh(new THREE.LatheGeometry([V2(0.001, 0), V2(R * 0.9, 0), V2(R, 0.006), V2(R, H), V2(R * 0.74, H), V2(R * 0.62, 0.012), V2(0.001, 0.012)], 48), glass);
+  group.add(bowl);
+  // The rests: three notches in the rim (dark grooves standing in for the cut).
+  for (let i = 0; i < 3; i++) {
+    const n = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.008, R * 0.3), std({ color: 0x1a0c06, roughness: 0.3 }));
+    const a = (i / 3) * Math.PI * 2;
+    n.position.set(Math.sin(a) * R * 0.87, H - 0.003, Math.cos(a) * R * 0.87); n.rotation.y = a; group.add(n);
+  }
+  // A little old ash in the bottom.
+  const old = new THREE.Mesh(new THREE.CircleGeometry(R * 0.4, 20), std({ color: 0x8a857c, roughness: 1 }));
+  old.rotation.x = -Math.PI / 2; old.position.y = 0.0125; group.add(old);
+  // A cigar rests in the front notch, its lit end over the bowl.
+  return { group, rest: restOf(group, R, H) };
+}
+
+/**
+ * A 1960s smoking stand: a weighted chrome base, a slim column and a smoked-glass
+ * bowl at sitting height, set beside a chair.
+ */
+export function standAshtray(scene: THREE.Object3D, x: number, z: number, yaw: number): Ashtray {
+  const group = new THREE.Group(); group.position.set(x, 0, z); group.rotation.y = yaw; scene.add(group);
+  const chrome = std({ color: 0xdcdcdc, metalness: 1, roughness: 0.16 });
+  const base = new THREE.Mesh(new THREE.LatheGeometry([V2(0.001, 0), V2(0.16, 0), V2(0.165, 0.012), V2(0.12, 0.035), V2(0.02, 0.05), V2(0.001, 0.05)], 48), chrome);
+  group.add(base);
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.5, 16), chrome); col.position.y = 0.29; group.add(col);
+  const cup = new THREE.Mesh(new THREE.LatheGeometry([V2(0.001, 0), V2(0.05, 0), V2(0.11, 0.025), V2(0.115, 0.03), V2(0.001, 0.03)], 40), chrome); cup.position.y = 0.535; group.add(cup);
+  const tray = tableAshtray(group, 0, 0.565, 0, 0, 0x4a3a30);
+  return { group, rest: restOf(tray.group, 0.085, 0.032) };
 }

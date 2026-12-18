@@ -75,7 +75,7 @@ function treeLine(seed: number): THREE.CanvasTexture {
 /** How the night sky sits outside (radians): band tilt, core height, core bearing. */
 export const SKY = { tilt: 0.85, lift: 0.26, azimuth: -0.16 };
 
-export function buildOutside(scene: THREE.Scene, quality: 'hi' | 'lo'): Outside {
+export function buildOutside(scene: THREE.Scene, quality: 'hi' | 'lo', moonAge?: number): Outside {
   const group = new THREE.Group(); group.name = 'outside'; scene.add(group);
   // Sky: an all-sky photo in galactic coordinates, the galactic centre in the middle of
   // the image. On a sphere that puts the centre due +x (out of the windows) on the
@@ -120,7 +120,7 @@ export function buildOutside(scene: THREE.Scene, quality: 'hi' | 'lo'): Outside 
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.05; ground.raycast = () => {};
   group.add(ground);
   // Clouds, the moon, shooting stars and the odd owl. The windows look out along +x.
-  const life = buildSkyLife(new THREE.Vector3(1, 0, 0), quality);
+  const life = buildSkyLife(new THREE.Vector3(1, 0, 0), quality, undefined, moonAge);
   group.add(life.group);
   return {
     group, sky, life,
