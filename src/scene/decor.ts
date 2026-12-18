@@ -132,9 +132,8 @@ export function fireplace(scene: THREE.Scene): Fire {
     return { sp, x: -0.28 + (i / 10) * 0.56 + ((i * 37) % 7) * 0.008, z: 0.04 + ((i * 13) % 5) * 0.03, w: 0.16 + ((i * 7) % 4) * 0.03, h: 0.32 + ((i * 11) % 5) * 0.06, rate: 0.9 + ((i * 17) % 7) * 0.12, phase: i * 0.37 };
   });
   const fire = new THREE.PointLight(0xff8a3a, 6, 7, 1.6); fire.position.set(0, 0.8, 0.9); g.add(fire);
-  if (currentQuality().extraShadows) shadow(fire, 512, 0.1, 4);
+  if (currentQuality().extraShadows) { shadow(fire, 512, 0.1, 4); fire.userData.extraShadow = true; }
   const halo = glow(0xff7a2a, 1.6, 0.35); halo.position.set(0, 0.7, 0.45); g.add(halo);
-  const inner = new THREE.PointLight(0xff7a2a, 1.6, 1.3, 1.6); inner.position.set(0, 0.55, 0.12); g.add(inner);
   // Real fire: licensed footage of burning logs, looped, laid in the firebox with
   // additive blending so its black drops away and only the flames show. Until it
   // plays (or if it cannot), the animated flames above stand in.
@@ -187,7 +186,6 @@ export function fireplace(scene: THREE.Scene): Fire {
         sample(t);
         const lv = level;
         fire.intensity += (5.2 * lv - fire.intensity) * 0.35;
-        inner.intensity = 1.5 * lv;
         halo.material.opacity = 0.28 + 0.06 * lv;
         return;
       }
@@ -198,7 +196,6 @@ export function fireplace(scene: THREE.Scene): Fire {
         f.sp.material.opacity = Math.sin(Math.PI * Math.min(1, c * 1.3)) * 0.85;
       }
       fire.intensity = 5 + Math.sin(t * 11) * 0.6 + Math.sin(t * 17.3) * 0.4;
-      inner.intensity = 1.5 + Math.sin(t * 13.7) * 0.3;
       halo.material.opacity = 0.3 + 0.05 * Math.sin(t * 9.1);
     },
   };
@@ -219,7 +216,7 @@ export function arcLamp(scene: THREE.Scene): void {
   const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), new THREE.MeshBasicMaterial({ color: 0xfff0d0, toneMapped: false }));
   bulb.rotation.x = Math.PI / 2; bulb.position.set(-1.3, 2.33, -0.76); scene.add(bulb);
   const light = new THREE.SpotLight(0xffd59a, 16, 0, 1.15, 0.75, 1.4); light.position.set(-1.3, 2.28, -0.76); light.target.position.set(-1.1, -0.7, -0.5); scene.add(light, light.target);
-  if (currentQuality().extraShadows) shadow(light, 1024, 0.1, 6);
+  if (currentQuality().extraShadows) { shadow(light, 1024, 0.1, 6); light.userData.extraShadow = true; }
   const halo = glow(0xffd9a0, 0.9, 0.45); halo.position.set(-1.3, 2.25, -0.76); scene.add(halo);
 }
 

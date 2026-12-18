@@ -145,3 +145,16 @@ button.link { background: none; border: 0; padding: 6px 0; color: var(--amber); 
 }
 #drink-down:hover { background: rgba(40,24,14,.9); }
 #bar-take { margin-top: 10px; }
+
+/* The cigar: the steps at the cabinet, and a small control to rest it, above the left hand. */
+#smoke-steps { margin: 10px 0 8px; padding-left: 20px; }
+#smoke-steps li { margin: 0 0 6px; opacity: .45; transition: opacity .3s; }
+#smoke-steps li.now { opacity: 1; color: var(--amber); }
+#smoke-steps li.done { opacity: .85; text-decoration: line-through; text-decoration-color: rgba(233,220,194,.35); }
+#smoke-note:empty { display: none; }
+#cigar-down {
+  position: fixed; left: 18px; bottom: 64px; z-index: 6;
+  padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(233,220,194,.35);
+  background: rgba(20,12,7,.72); color: var(--cream); font-size: 13px; cursor: pointer;
+}
+#cigar-down:hover { background: rgba(40,24,14,.9); }

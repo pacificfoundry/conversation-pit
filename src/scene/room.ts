@@ -14,6 +14,8 @@ import { buildBar, type Bar, type Spot } from './bar';
 import { buildFireside, FIRESIDE_VIEW, type Fireside } from './fireside';
 import { contactShadows } from './contact';
 import { buildCabinet, type Cabinet } from './cabinet';
+import { tableAshtray } from './cigar';
+import type { RestPlace, SmokeAct } from './smoking';
 
 /**
  * The living room: floor with the sunken pit, wood-panel walls, the TV console,
@@ -28,7 +30,9 @@ export type Action =
   | { needle: true }
   | { start: true }
   | { pillow: number }
-  | { cabinet: true };
+  | { cabinet: true }
+  | { smoke: SmokeAct }
+  | { lava: true };
 
 export type StationName = 'room' | 'pit' | 'tv' | 'wall' | 'turntable' | 'fire' | 'fireside' | 'window' | 'lava' | 'bar' | 'cabinet';
 
@@ -49,6 +53,8 @@ export interface Room {
   fireside: Fireside;
   /** Everywhere a drink can be set down: the bar mat, the coffee table, the side table, the hearth. */
   spots: Spot[];
+  /** Where a cigar can rest: the stand by the fireside chair and the ashtray on the coffee table. */
+  ashtrays: RestPlace[];
 }
 
 const lam = (o: THREE.MeshLambertMaterialParameters) => new THREE.MeshLambertMaterial(o);
@@ -115,7 +121,7 @@ function act<T extends THREE.Object3D>(o: T, a: Action, list: THREE.Object3D[]):
   return o;
 }
 
-export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pileLayers: 12 }): Room {
+export function buildRoom(opts: { pileLayers: number; reduced?: boolean; lavaColors?: number } = { pileLayers: 12 }): Room {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x140c07);
   const clickables: THREE.Object3D[] = [];
@@ -180,6 +186,8 @@ export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pi
   clickables.push(...pillows.meshes);
   stoneRim(scene, 3);
   coffeeTable(scene, -0.7);
+  // A smoked-glass ashtray on the coffee table, its rest turned to the seat facing the TV.
+  const pitTray = tableAshtray(scene, -0.12, -0.318, 0.18, 1.2);
 
   // Walls: horizontal cypress board-and-batten, a dark band at door height and a
   // baseboard, wood ceiling. Wright ran the lines of a room horizontally to keep it low.
@@ -322,7 +330,8 @@ export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pi
   };
 
   const fire = fireplace(scene);
-  const lava = lavaLamp(scene, new THREE.Vector3(3.55, 0, -3.1));
+  const lava = lavaLamp(scene, new THREE.Vector3(3.55, 0, -3.1), opts.lavaColors ?? 0);
+  clickables.push(...lava.clickables);
   // The corner bar and, beside it, the smoking cabinet.
   const bar = buildBar(scene, !!opts.reduced, clickables);
   const cabinet = buildCabinet(scene, !!opts.reduced);
@@ -347,7 +356,8 @@ export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pi
   const decor: Decor[] = [fire, lava, pillows, bar, cabinet, drinks];
   finish(scene);
 
-  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, power, screenSize }, wall, turntable, nowPlaying, decor, fire, lava, pillows, bar, cabinet, fireside, spots };
+  const ashtrays: RestPlace[] = [{ tray: fireside.ashtray, label: 'the smoking stand by the chair' }, { tray: pitTray, label: 'the ashtray on the coffee table' }];
+  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, power, screenSize }, wall, turntable, nowPlaying, decor, fire, lava, pillows, bar, cabinet, fireside, spots, ashtrays };
 }
 
 /**
@@ -369,7 +379,7 @@ export const STATIONS: Record<StationName, Station> = {
   fire: { pos: V3(5.45, 0.98, 0.6), look: V3(7.5, 0.68, 0.6), pad: V3(5.45, 0.005, 0.6), label: 'Fireplace', hint: 'By the fire. Drag to look around.' },
   fireside: { pos: FIRESIDE_VIEW.pos, look: FIRESIDE_VIEW.look, pad: FIRESIDE_VIEW.pad, label: 'Fireside', hint: 'In the leather chair by the fire, feet up. Your side table is at your right hand.', fov: 66, seated: true },
   window: { pos: V3(6.6, 1.25, -1.85), look: V3(8.6, 1.98, -1.85), pad: V3(6.6, 0.005, -1.85), label: 'Window', hint: 'The night sky over the hills. Sit a while: shooting stars, crows, an owl, the odd plane. (Milky Way photo: ESO/S. Brunier, CC BY 4.0)' },
-  lava: { pos: V3(3.02, 0.86, -2.58), look: V3(3.55, 0.8, -3.1), pad: V3(2.95, 0.092, -2.5), label: 'Lava lamp', hint: 'The lava lamp, up close. The wax rises as the bulb warms it.' },
+  lava: { pos: V3(3.02, 0.86, -2.58), look: V3(3.55, 0.8, -3.1), pad: V3(2.95, 0.092, -2.5), label: 'Lava lamp', hint: 'The lava lamp, up close. The wax rises as the bulb warms it. Tap the lamp to change its colours.' },
   bar: { pos: V3(6.1, 1.5, -3.2), look: V3(6.1, 1.1, -5.5), pad: V3(6.1, 0.005, -3.35), label: 'Bar', hint: 'The bar. Pick a drink and watch it made.' },
-  cabinet: { pos: V3(3.3, 1.42, -4.3), look: V3(3.3, 1.12, -5.9), pad: V3(3.3, 0.005, -4.5), label: 'Cabinet', hint: 'The smoking cabinet. 21+ adults only. Tap the glass to open it.' },
+  cabinet: { pos: V3(3.3, 1.42, -4.3), look: V3(3.3, 1.12, -5.9), pad: V3(3.3, 0.005, -4.5), label: 'Cabinet', hint: 'The smoking cabinet. 21+ adults only. Tap the glass to open it: cigars in the humidor, a cutter and a lighter.' },
 };

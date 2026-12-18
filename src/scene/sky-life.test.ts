@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SYNODIC_DAYS, moonAge, moonLit, moonPlace, moonWaxing, nextSkyEvent, type SkyEvent } from './sky-life';
+import { PHASES, SYNODIC_DAYS, litAt, moonAge, moonLit, moonPlace, moonWaxing, nextSkyEvent, visitPhase, type SkyEvent } from './sky-life';
 import { rng } from './textures';
 
 // Published lunar phases (UTC).
@@ -34,6 +34,22 @@ describe('the moon in the window', () => {
       expect(Math.abs(p.bearing)).toBeLessThanOrEqual(0.32);
       expect(p.height).toBeGreaterThan(0.2);
     }
+  });
+});
+
+describe('a different moon each visit', () => {
+  it('never shows the same phase twice running, and shows every phase within seven visits', () => {
+    const seen = new Set<string>();
+    for (let v = 0; v < 7; v++) {
+      expect(visitPhase(v).name).not.toBe(visitPhase(v + 1).name);
+      seen.add(visitPhase(v).name);
+    }
+    expect(seen.size).toBe(PHASES.length);
+  });
+  it('only picks phases with enough moon to see, from a thin crescent to full', () => {
+    for (const p of PHASES) expect(litAt(p.age)).toBeGreaterThan(0.15);
+    expect(litAt(14.8)).toBeGreaterThan(0.99);
+    expect(Math.abs(litAt(7.4) - 0.5)).toBeLessThan(0.02);
   });
 });
 

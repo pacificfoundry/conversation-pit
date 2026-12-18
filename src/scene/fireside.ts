@@ -5,6 +5,7 @@ import { canvasTexture, rng, shagPile } from './textures';
 import { currentQuality, shagTextures, SHAG_SPAN } from './materials';
 import { pillowGeometry, wearPillow } from './upholstery';
 import type { Spot } from './bar';
+import { standAshtray, type Ashtray } from './cigar';
 
 /**
  * A seat by the fire: a deep, button-tufted cognac leather lounge chair on a
@@ -42,7 +43,7 @@ export const FIRESIDE_VIEW = (() => {
 })();
 
 
-export interface Fireside { group: THREE.Group; spots: Spot[]; clickables: THREE.Object3D[] }
+export interface Fireside { group: THREE.Group; spots: Spot[]; clickables: THREE.Object3D[]; ashtray: Ashtray }
 
 /** Cognac leather: a fine pebbled grain, a soft sheen, darker where it creases. */
 function leather(color: number, physical: boolean): THREE.MeshStandardMaterial {
@@ -142,11 +143,13 @@ export function buildFireside(scene: THREE.Scene): Fireside {
   put(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 40), woodMat('walnut', 0.5, 0.5)), tableAt.x, 0.52, tableAt.z);
   put(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.5, 16), woodMat('walnut', 0.2, 0.5)), tableAt.x, 0.26, tableAt.z);
   put(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.02, 32), woodMat('walnut', 0.3, 0.3)), tableAt.x, 0.01, tableAt.z);
-  // A brass ashtray and a book of matches, as a 1970s side table would have.
-  put(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.02, 28), brass), tableAt.x - TABLE_SIDE * 0.08, 0.545, tableAt.z - 0.08);
+  // A book of matches, as a 1970s side table would have.
   put(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.006, 0.035), new THREE.MeshStandardMaterial({ color: 0x8a1a14, roughness: 0.7 })), tableAt.x + TABLE_SIDE * 0.1, 0.538, tableAt.z - 0.1);
   chair.updateMatrixWorld(true);
   const world = (x: number, y: number, z: number) => chair.localToWorld(new THREE.Vector3(x, y, z));
+  // At the left hand, a chrome smoking stand, its rest turned to the chair.
+  const standAt = world(-TABLE_SIDE * 0.66, 0, 0.42), seatAt = world(0, 0, 0.05);
+  const ashtray = standAshtray(group, standAt.x, standAt.z, Math.atan2(seatAt.x - standAt.x, seatAt.z - standAt.z));
 
   // A sheepskin on the floor between the chair and the hearth.
   const shag = shagTextures('rug');
@@ -167,5 +170,5 @@ export function buildFireside(scene: THREE.Scene): Fireside {
     { pos: world(tableAt.x - TABLE_SIDE * 0.1, 0.535, tableAt.z + 0.1), drink: null, label: 'the side table' },
   ];
   for (const c of clickables) c.userData.action = { go: 'fireside' };
-  return { group, spots, clickables };
+  return { group, spots, clickables, ashtray };
 }

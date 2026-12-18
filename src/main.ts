@@ -10,7 +10,13 @@ import { Vinyl } from './vinyl';
 import { loadSurfaces, QUALITY_HIGH, QUALITY_PHONE, type Quality } from './scene/materials';
 import { buildPads } from './scene/pads';
 import { buildOutside } from './scene/outside';
+import { captureRoom } from './scene/capture';
+import { ease, Governor, shadowEvery } from './scene/governor';
 import { buildHand } from './scene/hand';
+import { Smoking } from './scene/smoking';
+import { visitPhase } from './scene/sky-life';
+import { visitColors } from './scene/lava';
+import { CABINET_CLOSE } from './scene/cabinet';
 import type { Drink } from './scene/drink';
 import type { Spot } from './scene/bar';
 import { route } from './nav/path';
@@ -59,25 +65,34 @@ async function main(): Promise<void> {
   const knock = $<HTMLButtonElement>('knock');
   knock.disabled = true; knock.textContent = 'Lighting the fire…';
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  // How long each part of getting ready takes (ms), for the smoke test and for tuning.
+  const timings: Record<string, number> = {};
+  let tMark = performance.now();
+  const mark = (k: string) => { const n = performance.now(); timings[k] = Math.round(n - tMark); timings[k + '@'] = Math.round(n); tMark = n; };
   await loadSurfaces(quality, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
-  const room = buildRoom({ pileLayers: quality.pileLayers, reduced: reducedMotion });
+  mark('textures');
+  // Each visit is a little different: the moon's phase and the lava lamp's colours change.
+  let visit = 0;
+  try { visit = (Number(localStorage.getItem('pit.visits')) || 0) + 1; localStorage.setItem('pit.visits', String(visit)); } catch { visit = Math.floor(Math.random() * 1000); }
+  const phase = visitPhase(visit);
+  STATIONS.window.hint = `Tonight, ${phase.name} over the hills. Sit a while: shooting stars, crows, an owl, the odd plane. (Milky Way photo: ESO/S. Brunier, CC BY 4.0)`;
+  const room = buildRoom({ pileLayers: quality.pileLayers, reduced: reducedMotion, lavaColors: visitColors(visit) });
   room.scene.background = null; // keep the canvas clear so the CSS layer can show through
-  const outside = buildOutside(room.scene, quality.tex);
-  // Bounce light: photograph the lit room once from head height over the pit and
-  // use that as the environment, so varnish, brass and glass reflect the room itself
-  // and shadows are filled with its warm light rather than flat grey.
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  renderer.shadowMap.needsUpdate = true;
-  room.scene.position.y = -1.25; room.scene.updateMatrixWorld(true);
-  room.scene.environment = pmrem.fromScene(room.scene, 0.03, 0.05, 30).texture;
-  room.scene.position.y = 0; room.scene.updateMatrixWorld(true);
+  mark('room');
+  const outside = buildOutside(room.scene, quality.tex, phase.age);
+  mark('outside');
+  // Bounce light: the room photographs itself for its reflections (see capture.ts).
+  knock.textContent = 'Warming up the room…';
+  await new Promise((r) => setTimeout(r, 0));
+  room.scene.environment = captureRoom(renderer, room.scene);
+  timings.programs0 = renderer.info.programs?.length ?? 0;
   room.scene.environmentIntensity = 0.55;
   // Metal shows nothing but reflections, so brass, chrome and the mirror get the full room.
   room.scene.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
     if (m && 'metalness' in m && m.metalness > 0.5) { m.envMap = room.scene.environment; m.envMapIntensity = 1.3; }
   });
-  pmrem.dispose();
+  mark('reflections');
   renderer.shadowMap.needsUpdate = true;
   $('stage').style.background = '#140c07';
   // Floor pads go in after the room's reflections are captured, so they do not glow in the varnish.
@@ -87,6 +102,8 @@ async function main(): Promise<void> {
   const hand = buildHand(reducedMotion);
   hand.scene.environment = room.scene.environment;
   hand.scene.environmentIntensity = 0.8;
+  // The cigar: from the humidor in the cabinet to your left hand and the ashtrays.
+  const smoking = new Smoking(room.scene, room.cabinet.props, room.ashtrays, hand.scene, hand.camera, reducedMotion, (s) => { hint(s); smokeUi(); });
 
   // Portrait phones need a wider view; some stations (a seat) want one too.
   const fovFor = (name: StationName) => Math.max(innerWidth / innerHeight < 1 ? 72 : 55, (STATIONS[name].fov ?? 0) + (innerWidth / innerHeight < 1 ? 12 : 0));
@@ -99,6 +116,7 @@ async function main(): Promise<void> {
     camera.fov = fovFor(station);
     camera.updateProjectionMatrix();
     hand.resize(w, h);
+    smoking.resize(w, h, renderer.getPixelRatio(), camera.fov);
   };
   addEventListener('resize', () => { resize(); const f = framed(station); goal.pos.copy(f.pos); goal.look.copy(f.look); });
   resize();
@@ -137,6 +155,7 @@ async function main(): Promise<void> {
     room.bar.closeUp(name === 'bar');
     drinkUi();
     if (name !== 'cabinet') room.cabinet.toggle(false);
+    smokeUi();
     if (name !== 'wall' && vinyl.inspecting) void vinyl.putBack(vinyl.inspecting);
     vinyl.renderPanel();
   };
@@ -154,7 +173,8 @@ async function main(): Promise<void> {
     const curve = new THREE.CatmullRomCurve3(path, false, 'centripetal');
     const length = curve.getLength();
     if (length < 0.3) return; // a small shift: the usual easing does it
-    walk = { curve, t0: performance.now(), dur: THREE.MathUtils.clamp(length / 1.5, 0.9, 7) * 1000, fromLook: look.clone() };
+    // A brisk indoor walk, about 2.6 m a second: across the room in three seconds at most.
+    walk = { curve, t0: performance.now(), dur: THREE.MathUtils.clamp(length / 2.6, 0.7, 3.4) * 1000, fromLook: look.clone() };
   };
   const smooth = (a: number, b: number, x: number) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   const tangent = new THREE.Vector3(), ahead = new THREE.Vector3();
@@ -282,6 +302,40 @@ async function main(): Promise<void> {
   $('bar-take').addEventListener('click', () => { const sp = room.spots.find((x) => x.drink === room.bar.ready()); if (sp) take(sp); });
   $('drink-down').addEventListener('click', setDown);
 
+  // The cigar: the panel at the cabinet walks through the ritual; a button rests it.
+  const REACH_SMOKE = 2.4;
+  const nearestTray = () => {
+    const here = camera.position;
+    return room.ashtrays.filter((p) => p.tray.rest.pos.distanceTo(here) <= REACH_SMOKE).sort((a, b) => a.tray.rest.pos.distanceTo(here) - b.tray.rest.pos.distanceTo(here))[0];
+  };
+  function smokeUi(): void {
+    const atCabinet = station === 'cabinet' && room.cabinet.open;
+    $('smokepanel').hidden = !atCabinet;
+    if (atCabinet) {
+      const list = $('smoke-steps');
+      const steps = smoking.steps();
+      list.replaceChildren(...steps.map((st, i) => { const li = document.createElement('li'); li.textContent = st.label; li.className = st.done ? 'done' : steps.findIndex((x) => !x.done) === i ? 'now' : ''; return li; }));
+      const next = smoking.nextLabel();
+      $('smoke-next').hidden = !next; if (next) $('smoke-next').textContent = next;
+      $('smoke-note').textContent = smoking.phase === 'held' ? 'Your cigar is lit, in your left hand.' : smoking.phase === 'resting' ? `Your cigar is resting on ${smoking.restingAt?.label}.` : '';
+    }
+    $('cigar-down').hidden = !smoking.holding;
+    smoking.avoid(openPanel());
+  }
+  $('smoke-next').addEventListener('click', () => { smoking.next(); smokeUi(); });
+  $('cigar-down').addEventListener('click', () => {
+    const p = nearestTray();
+    if (!p) { hint('No ashtray within reach. There is a smoking stand by the fireside chair and an ashtray on the coffee table in the pit.'); return; }
+    smoking.restIn(p); smokeUi();
+  });
+  /** At the cabinet with its doors open, lean in to the humidor and the tray. */
+  const lean = () => {
+    if (station !== 'cabinet') return;
+    const f = room.cabinet.open ? CABINET_CLOSE : framed('cabinet');
+    goal.pos.copy(f.pos); goal.look.copy(f.look); yaw = pitch = 0;
+    smokeUi();
+  };
+
   // Music and the record ritual. The jukebox is paused; the turntable is the player.
   const music = new MusicController();
   music.onState((s) => tv.setDucked(s.playing));
@@ -305,7 +359,7 @@ async function main(): Promise<void> {
   let pillowDown: { i: number; point: THREE.Vector3 } | null = null, carrying = false;
   const label = $('padlabel');
   const glasses = () => room.spots.flatMap((sp) => (sp.drink ? [sp.drink.glass] : []));
-  const tappable = () => [...room.clickables, ...pads.targets, ...glasses()];
+  const tappable = () => [...room.clickables, ...smoking.clickables, ...pads.targets, ...glasses()];
   canvas.addEventListener('pointerdown', (e) => {
     downAt = { x: e.clientX, y: e.clientY, yaw, pitch };
     looking = false;
@@ -356,6 +410,7 @@ async function main(): Promise<void> {
       canvas.style.cursor = 'grab'; label.hidden = false; label.textContent = 'Pick up the drink';
       label.style.left = `${e.clientX + 14}px`; label.style.top = `${e.clientY - 10}px`; pads.hover(null); return;
     }
+    if (smoking.hit(e.clientX, e.clientY)) { canvas.style.cursor = 'pointer'; label.hidden = false; label.textContent = 'Take a draw'; label.style.left = `${e.clientX + 14}px`; label.style.top = `${e.clientY - 30}px`; pads.hover(null); return; }
     if (hand.hit(e.clientX, e.clientY)) { canvas.style.cursor = 'pointer'; label.hidden = false; label.textContent = 'Take a sip'; label.style.left = `${e.clientX - 90}px`; label.style.top = `${e.clientY - 30}px`; pads.hover(null); return; }
     pads.hover(name ?? null);
     canvas.style.cursor = pillow ? 'grab' : h ? 'pointer' : '';
@@ -377,12 +432,13 @@ async function main(): Promise<void> {
     }
     if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) return;
     downAt = null;
+    if (smoking.hit(e.clientX, e.clientY)) { smoking.puff(); return; }
     if (hand.hit(e.clientX, e.clientY)) { sip(); return; }
     const hit = pick(e, tappable());
     if (hit && typeof hit.object.userData.drink === 'number') { const sp = room.spots.find((x) => x.drink?.id === hit.object.userData.drink); if (sp) take(sp); return; }
-    if (hit) act(hit.object.userData.action as Action, hit.point);
+    if (hit) act(hit.object.userData.action as Action, hit.point, hit.object);
   });
-  const act = (a: Action, point: THREE.Vector3) => {
+  const act = (a: Action, point: THREE.Vector3, obj?: THREE.Object3D) => {
     if ('go' in a) go(a.go);
     else if ('tv' in a) {
       if (a.tv === 'power') tv.togglePower();
@@ -400,7 +456,18 @@ async function main(): Promise<void> {
     } else if ('pillow' in a) room.pillows.toss(a.pillow);
     else if ('cabinet' in a) {
       if (station !== 'cabinet') go('cabinet');
-      else room.cabinet.toggle();
+      else { room.cabinet.toggle(); lean(); }
+    } else if ('smoke' in a) {
+      const atCabinet = a.smoke === 'humidor' || a.smoke === 'cigar' || a.smoke === 'cut' || a.smoke === 'light';
+      if (atCabinet) {
+        if (station !== 'cabinet') { go('cabinet'); return; }
+        if (!room.cabinet.open) { room.cabinet.toggle(true); lean(); }
+      } else if (point.distanceTo(camera.position) > REACH_SMOKE + 0.6) { hint('Too far to reach from here. Walk over first.'); return; }
+      smoking.act(a.smoke, obj);
+      smokeUi();
+    } else if ('lava' in a) {
+      if (station !== 'lava') { go('lava'); return; }
+      hint(`The lava lamp, now ${room.lava.nextColors()}. Tap it again for another.`);
     }
   };
   addEventListener('keydown', (e) => {
@@ -429,6 +496,15 @@ async function main(): Promise<void> {
     go(to);
     setTimeout(() => { $('door').hidden = true; }, reducedMotion ? 0 : 650);
   };
+  // Build every shader before the door opens, off the main thread where the browser
+  // can (KHR_parallel_shader_compile), so the first steps inside do not stutter.
+  camera.position.copy(STATIONS.room.pos); camera.lookAt(STATIONS.room.look); camera.updateMatrixWorld();
+  try {
+    await renderer.compileAsync(room.scene, camera);
+    await renderer.compileAsync(hand.scene, hand.camera);
+    //SMOKE
+  } catch { /* an older browser: the first frame builds them instead */ }
+  mark('compile');
   if (returning === 'signed-in') {
     // Back from Spotify's sign-in: straight in to the records, no second knock.
     // There has been no tap on this page yet, so the sound starts on the first one.
@@ -437,7 +513,7 @@ async function main(): Promise<void> {
     hint('Spotify is connected. Pick a record from the wall; the sound comes on with your first tap.');
   } else {
     if (returning === 'error') $('door-note').textContent = 'Spotify sign-in did not finish. Try again below, or knock to come in with the demo music.';
-    knock.disabled = false; knock.textContent = 'Knock';
+    mark('door'); knock.disabled = false; knock.textContent = 'Knock';
     knock.addEventListener('click', () => {
       startSound();
       enter(returning === 'none' ? 'room' : 'turntable');
@@ -450,24 +526,33 @@ async function main(): Promise<void> {
   let lastHeading = 0;
   let last = performance.now();
   let frame = 0;
-  // If the room runs slowly on this device (under ~22 frames a second once inside),
-  // draw it at a lower resolution: up to twice, never below one pixel per point.
-  let slow = { frames: 0, time: 0, cuts: 0 };
+  // On a slow machine the governor steps the drawing down (see governor.ts).
+  const governor = new Governor();
+  let shadowRate = shadowEvery(0);
+  const pileShells: THREE.Object3D[] = [];
+  room.scene.traverse((o) => { if (o.userData.pile && o.parent && o.parent.children.indexOf(o) % 2 === 0 && o.parent.children.indexOf(o) > 0) pileShells.push(o); });
+  const stepDown = (tier: number) => {
+    const pr = renderer.getPixelRatio();
+    if (tier === 1 && pr > 1) renderer.setPixelRatio(Math.max(1, pr * 0.75));
+    if (tier === 2) room.scene.traverse((o) => { if (o.userData.extraShadow) (o as THREE.PointLight).shadow.autoUpdate = false; });
+    if (tier === 3) for (const o of pileShells) o.visible = false;
+    if (tier === 4) renderer.setPixelRatio(Math.max(0.75, Math.min(pr, 1) * 0.8));
+    shadowRate = shadowEvery(tier);
+    resize();
+    timings.tier = tier;
+  };
   renderer.setAnimationLoop((t) => {
     const dt = Math.min(0.1, (t - last) / 1000); last = t;
-    if (++frame % 8 === 0) renderer.shadowMap.needsUpdate = true;
-    if ($('door').hidden && slow.cuts < 2 && ++slow.frames > 10) {
-      slow.time += dt;
-      if (slow.frames === 100) {
-        const pr = renderer.getPixelRatio();
-        if (slow.time / 90 > 1 / 22 && pr > 1) { renderer.setPixelRatio(Math.max(1, pr * 0.75)); resize(); slow = { frames: 0, time: 0, cuts: slow.cuts + 1 }; }
-        else slow.cuts = 2;
-      }
-    }
-    if (!stepWalk(performance.now())) { pos.lerp(goal.pos, 0.06); look.lerp(goal.look, 0.06); }
-    yawNow += (yaw - yawNow) * (reducedMotion ? 1 : 0.25); pitchNow += (pitch - pitchNow) * (reducedMotion ? 1 : 0.25);
+    ++frame;
+    if (shadowRate && frame % shadowRate === 0) renderer.shadowMap.needsUpdate = true;
+    if ($('door').hidden) { const tier = governor.sample(dt); if (tier !== null) stepDown(tier); }
+    // Easing by the clock, so a slow machine eases as quickly as a fast one, only choppier.
+    const k = reducedMotion ? 1 : ease(5, dt);
+    if (!stepWalk(performance.now())) { pos.lerp(goal.pos, k); look.lerp(goal.look, k); }
+    const kl = reducedMotion ? 1 : ease(16, dt);
+    yawNow += (yaw - yawNow) * kl; pitchNow += (pitch - pitchNow) * kl;
     const fov = fovFor(station);
-    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * (reducedMotion ? 1 : 0.06); camera.updateProjectionMatrix(); }
+    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * (reducedMotion ? 1 : ease(4, dt)); camera.updateProjectionMatrix(); }
     camera.position.copy(pos);
     sph.setFromVector3(dir.copy(look).sub(pos));
     sph.theta += yawNow; sph.phi = THREE.MathUtils.clamp(sph.phi - pitchNow, 0.15, Math.PI - 0.15);
@@ -478,7 +563,15 @@ async function main(): Promise<void> {
     const heading = Math.atan2(dir.x, dir.z);
     let turn = heading - lastHeading; if (turn > Math.PI) turn -= Math.PI * 2; if (turn < -Math.PI) turn += Math.PI * 2;
     lastHeading = heading;
-    hand.tick(dt, camera.position.distanceTo(lastPos) / Math.max(dt, 1e-3), turn / Math.max(dt, 1e-3));
+    const moving = camera.position.distanceTo(lastPos) / Math.max(dt, 1e-3), turning = turn / Math.max(dt, 1e-3);
+    hand.tick(dt, moving, turning);
+    smoking.tick(dt, moving, turning);
+    if (frame % 6 === 3 && smoking.holding) {
+      // The rest button rides above the cigar.
+      const g = smoking.onScreen(), b = $('cigar-down');
+      b.style.bottom = 'auto'; b.style.left = `${Math.round(Math.max(8, g.x - b.offsetWidth / 2))}px`; b.style.top = `${Math.round(Math.max(60, g.y - 70))}px`;
+    }
+    if (frame % 30 === 0) smoking.resize(innerWidth, innerHeight, renderer.getPixelRatio(), camera.fov);
     lastPos.copy(camera.position);
     if (frame % 30 === 0 && hand.held) hand.avoid(openPanel());
     if (frame % 6 === 0 && hand.held) {
@@ -491,7 +584,8 @@ async function main(): Promise<void> {
     turntable.tick(dt, reducedMotion);
     room.decor.forEach((d) => d.tick(t / 1000, dt));
     renderer.render(room.scene, camera);
-    if (hand.held) {
+    if (frame === 1) { mark('first frame'); timings.programs = renderer.info.programs?.length ?? 0; }
+    if (hand.held || smoking.holding || smoking.handSmoke.active) {
       // Over the room, with its own depth, so the glass never sinks into a wall.
       renderer.autoClear = false; renderer.clearDepth(); renderer.render(hand.scene, hand.camera); renderer.autoClear = true;
     }
@@ -504,7 +598,7 @@ async function main(): Promise<void> {
     return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, behind: v.z > 1 };
   };
   (window as unknown as { pit: object }).pit = {
-    go, tv, music, wall, turntable, vinyl, screenOf, get station() { return station; },
+    renderer, timings, go, tv, music, wall, turntable, vinyl, screenOf, get station() { return station; },
     /** Any point in the room, on screen. */
     pointOnScreen: (x: number, y: number, z: number) => screenOf(new THREE.Vector3(x, y, z)),
     sleeveOnScreen: (i: number) => screenOf(wall.slots[i].sleeve),
@@ -513,7 +607,7 @@ async function main(): Promise<void> {
     startOnScreen: () => screenOf(turntable.startButton),
     /** A floor pad's centre, on screen. */
     padOnScreen: (n: StationName) => screenOf(STATIONS[n].pad),
-    lava: room.lava, fire: room.fire, pillows: room.pillows, bar: room.bar, cabinet: room.cabinet,
+    smoking, lava: room.lava, fire: room.fire, pillows: room.pillows, bar: room.bar, cabinet: room.cabinet,
     hand, sky: outside.life, spots: room.spots,
     /** The finished drink on the bar mat, on screen. */
     readyOnScreen: () => { const d = room.bar.ready(); return d ? screenOf(d.group.localToWorld(new THREE.Vector3(0, 0.05, 0))) : null; },

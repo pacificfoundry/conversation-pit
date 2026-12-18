@@ -31,8 +31,8 @@ export interface Hand {
 // The silhouette is painted on two cards in hand space (metres, glass base at the
 // origin): fingers on a card behind the glass, seen through it and peeking past its
 // left edge; the thumb, hand, cuff and sleeve on a card in front.
-const X0 = -0.12, X1 = 0.3, Y0 = -0.3, Y1 = 0.12, SIZE = X1 - X0;
-type Grip = { R: number; gy: number; stem: boolean };
+export const X0 = -0.12, X1 = 0.3, Y0 = -0.3, Y1 = 0.12, SIZE = X1 - X0;
+export type Grip = { R: number; gy: number; stem: boolean };
 const GRIPS: Record<GlassKind, Grip> = {
   rocks: { R: 0.044, gy: 0.044, stem: false },
   highball: { R: 0.0335, gy: 0.072, stem: false },
@@ -63,7 +63,7 @@ function ink(g: CanvasRenderingContext2D, path: Path2D, x0: number, y0: number, 
 }
 
 /** Fingers wrapped round the far side of the glass (or the stem). */
-function paintBack(grip: Grip, px: number): HTMLCanvasElement {
+export function paintBack(grip: Grip, px: number): HTMLCanvasElement {
   const { c, g } = card(px);
   const { R, gy, stem } = grip;
   const th = [0.0172, 0.0178, 0.0164, 0.0138];
@@ -84,7 +84,7 @@ function paintBack(grip: Grip, px: number): HTMLCanvasElement {
 }
 
 /** Thumb across the near side, the hand on the right, then wrist, cuff and sleeve off the corner. */
-function paintFront(grip: Grip, px: number): HTMLCanvasElement {
+export function paintFront(grip: Grip, px: number): HTMLCanvasElement {
   const { c, g } = card(px);
   const { R, gy, stem } = grip;
   // Thumb: from the ball of the hand to a tip resting across the glass (or the stem).
