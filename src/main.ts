@@ -608,7 +608,7 @@ async function main(): Promise<void> {
     /** A floor pad's centre, on screen. */
     padOnScreen: (n: StationName) => screenOf(STATIONS[n].pad),
     smoking, lava: room.lava, fire: room.fire, pillows: room.pillows, bar: room.bar, cabinet: room.cabinet,
-    hand, sky: outside.life, spots: room.spots,
+    hand, sky: outside.life, spots: room.spots, moonPhase: phase,
     /** The finished drink on the bar mat, on screen. */
     readyOnScreen: () => { const d = room.bar.ready(); return d ? screenOf(d.group.localToWorld(new THREE.Vector3(0, 0.05, 0))) : null; },
     handOnScreen: () => hand.onScreen(),

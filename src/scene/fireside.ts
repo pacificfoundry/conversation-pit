@@ -135,9 +135,12 @@ export function buildFireside(scene: THREE.Scene): Fireside {
   put(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.006, 0.035), new THREE.MeshStandardMaterial({ color: 0x8a1a14, roughness: 0.7 })), tableAt.x + TABLE_SIDE * 0.1, 0.538, tableAt.z - 0.1);
   chair.updateMatrixWorld(true);
   const world = (x: number, y: number, z: number) => chair.localToWorld(new THREE.Vector3(x, y, z));
-  // At the left hand, a chrome smoking stand, its rest turned to the chair.
-  const standAt = world(-TABLE_SIDE * 0.66, 0, 0.42), seatAt = world(0, 0, 0.05);
-  const ashtray = standAshtray(group, standAt.x, standAt.z, Math.atan2(seatAt.x - standAt.x, seatAt.z - standAt.z));
+  // At the left hand, a chrome smoking stand: forward of the arm, beside the ottoman,
+  // so it is in view from the seat (further back it is out of sight past the arm).
+  // Its rest is turned a quarter from the chair, so a resting cigar lies across the
+  // view rather than end on; the base sits on the bear's pile.
+  const standAt = world(-TABLE_SIDE * 0.48, 0, 0.92), seatAt = world(0, 0, 0.05);
+  const ashtray = standAshtray(group, standAt.x, standAt.z, Math.atan2(seatAt.x - standAt.x, seatAt.z - standAt.z) + Math.PI / 2, 0.07);
 
   // A polar bear rug before the hearth, square to it, its head greeting the room.
   // It lies on the shag, so it sits at the height of the carpet pile.

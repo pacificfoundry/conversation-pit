@@ -445,8 +445,8 @@ export function tableAshtray(scene: THREE.Object3D, x: number, y: number, z: num
  * A 1960s smoking stand: a weighted chrome base, a slim column and a smoked-glass
  * bowl at sitting height, set beside a chair.
  */
-export function standAshtray(scene: THREE.Object3D, x: number, z: number, yaw: number): Ashtray {
-  const group = new THREE.Group(); group.position.set(x, 0, z); group.rotation.y = yaw; scene.add(group);
+export function standAshtray(scene: THREE.Object3D, x: number, z: number, yaw: number, y = 0): Ashtray {
+  const group = new THREE.Group(); group.position.set(x, y, z); group.rotation.y = yaw; scene.add(group);
   const chrome = std({ color: 0xdcdcdc, metalness: 1, roughness: 0.16 });
   const base = new THREE.Mesh(new THREE.LatheGeometry([V2(0.001, 0), V2(0.16, 0), V2(0.165, 0.012), V2(0.12, 0.035), V2(0.02, 0.05), V2(0.001, 0.05)], 48), chrome);
   group.add(base);
