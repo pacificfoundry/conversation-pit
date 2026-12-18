@@ -6,8 +6,9 @@ import type { Decor } from './decor';
 /**
  * A walnut smoking cabinet against the back wall: closed cupboard below with a
  * brass "21+ ADULTS ONLY" plate, a glass-fronted case above lined in green felt.
- * Inside: a hookah with its hose coiled, tins of shisha, a glazed tobacco jar,
- * and three pipes on a rack. Tap the glass doors to open or close them.
+ * Inside: a hookah with its hose coiled, a humidor of cigars with a cutter and a
+ * table lighter beside it (cigar.ts), a glazed tobacco jar, and three pipes on a
+ * rack. Tap the glass doors to open or close them.
  */
 
 export const CABINET = { x: 3.3, z: -5.97, w: 1.0, d: 0.45, h: 1.75, split: 0.85 };
@@ -97,15 +98,7 @@ export function buildCabinet(scene: THREE.Scene, reduced: boolean): Cabinet {
   const mouth = add(new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.013, 0.12, 14), brass), 0.03, 0.035, 0.155, hk);
   mouth.rotation.set(0, 0, Math.PI / 2 - 0.2);
 
-  // Shisha: three tins on the cupboard top and a glazed tobacco jar.
-  const tinLabel = (flavour: string, bg: string) => canvasTexture(256, 64, (g, W, H) => {
-    g.fillStyle = bg; g.fillRect(0, 0, W, H); g.fillStyle = '#f6ecd0'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = 'bold 22px Georgia, serif'; g.fillText(`SHISHA · ${flavour}`, W / 2, H / 2);
-  });
-  ([['APPLE', '#7a1a14', 0.17, 0.08], ['MINT', '#1e5a3a', 0.26, 0.11], ['GRAPE', '#4a1e5a', 0.215, 0.0]] as const).forEach(([f, bg, x, z], i) => {
-    const tin = add(new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.05, 28), [std({ map: tinLabel(f, bg), metalness: 0.4, roughness: 0.4 }), brass, brass]), x, split + 0.025 + (i === 2 ? 0.05 : 0), z);
-    tin.rotation.y = i * 0.8 - 0.6;
-  });
+  // A glazed tobacco jar at the back (the humidor, cutter and lighter are in cigar.ts).
   add(new THREE.Mesh(new THREE.LatheGeometry([V(0.001, 0), V(0.05, 0), V(0.062, 0.05), V(0.06, 0.12), V(0.045, 0.135), V(0.045, 0.14), V(0.001, 0.14)], 30), std({ color: 0x5a3418, roughness: 0.25 })), 0.4, split, -0.08);
   add(new THREE.Mesh(new THREE.LatheGeometry([V(0.001, 0), V(0.05, 0), V(0.05, 0.012), V(0.03, 0.03), V(0.012, 0.034), V(0.014, 0.05), V(0.001, 0.052)], 30), std({ color: 0x6a4020, roughness: 0.25 })), 0.4, split + 0.14, -0.08);
 

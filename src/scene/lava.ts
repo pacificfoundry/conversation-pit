@@ -17,7 +17,24 @@ const TABLE = 0.5, BASE = 0.17, GLASS = 0.36, LIQUID = 0.335;
 /** Outer radius of the glass at height h above its bottom. */
 const glassR = (h: number) => (h < 0.05 ? 0.052 + 0.006 * (h / 0.05) : 0.058 - 0.028 * ((h - 0.05) / (GLASS - 0.05)));
 
-export interface LavaLamp extends Decor { focus(on: boolean): void }
+export interface LavaLamp extends Decor {
+  focus(on: boolean): void;
+  /** Tap targets on the lamp (glass, base, cap). */
+  clickables: THREE.Object3D[];
+  /** Change to the next colour scheme; returns its name. */
+  nextColour(): string;
+  readonly colour: string;
+}
+
+/** Period colour schemes: wax cool and hot, the liquid, and the light the lamp throws. */
+export const LAVA_COLOURS = [
+  { name: 'red wax in yellow', cool: 0x8a1206, hot: 0xff3f0c, liquid: 0xffb43a, glow: 0xff9a28, light: 0xff7a2a },
+  { name: 'blue wax in purple', cool: 0x10206a, hot: 0x3a6cff, liquid: 0xb070e8, glow: 0x9a50e0, light: 0x9a6aff },
+  { name: 'green wax in yellow', cool: 0x1e4a0c, hot: 0x6ad02a, liquid: 0xf2e050, glow: 0xe8d030, light: 0xd8e060 },
+  { name: 'pink wax in clear', cool: 0x8a1450, hot: 0xff4aa0, liquid: 0xf4ecf0, glow: 0xffd8ec, light: 0xff8ac0 },
+  { name: 'white wax in blue', cool: 0x9aa8b8, hot: 0xffffff, liquid: 0x3a7ae8, glow: 0x2a6ae0, light: 0x7aa8ff },
+  { name: 'orange wax in red', cool: 0x8a3a06, hot: 0xff8a1a, liquid: 0xd8301a, glow: 0xc82010, light: 0xff5a2a },
+] as const;
 
 export function lavaLamp(scene: THREE.Scene, at: THREE.Vector3): LavaLamp {
   const q = currentQuality();
@@ -76,6 +93,7 @@ export function lavaLamp(scene: THREE.Scene, at: THREE.Vector3): LavaLamp {
   const size = N, size2 = N * N, half = N / 2;
   const tAcc = new Float32Array(size * size2), wAcc = new Float32Array(size * size2);
   const cool = new THREE.Color(0x8a1206), hot = new THREE.Color(0xff3f0c), col = new THREE.Color();
+  let scheme = 0;
   const ball = (cx: number, cy: number, cz: number, r: number, temp: number) => {
     const R = r * 1.55, R2 = R * R;
     const ix0 = Math.max(1, Math.floor((cx - R) / SX * half + half)), ix1 = Math.min(N - 2, Math.ceil((cx + R) / SX * half + half));
@@ -112,6 +130,17 @@ export function lavaLamp(scene: THREE.Scene, at: THREE.Vector3): LavaLamp {
   const upLight = new THREE.PointLight(0xff4a18, 0.8, 1.4, 1.6); upLight.position.y = TABLE + BASE + 0.25; g.add(upLight);
   const halo = glow(0xff7a2a, 0.7, 0.35); halo.position.y = TABLE + BASE + 0.15; g.add(halo);
 
+  const liquidMat = liquid.material as THREE.MeshStandardMaterial;
+  const applyColour = (i: number) => {
+    const c = LAVA_COLOURS[i];
+    cool.setHex(c.cool); hot.setHex(c.hot);
+    liquidMat.color.setHex(c.liquid); liquidMat.emissive.setHex(c.glow);
+    light.color.setHex(c.light); upLight.color.setHex(c.light).multiplyScalar(0.8);
+    halo.material.color.setHex(c.light);
+  };
+  const clickables: THREE.Object3D[] = [glass, base, cap];
+  for (const o of clickables) o.userData.action = { lava: true };
+
   let focused = false, acc = 0, simAcc = 0, last = -1;
   const draw = (t: number) => {
     mc.reset(); tAcc.fill(0); wAcc.fill(0);
@@ -131,6 +160,9 @@ export function lavaLamp(scene: THREE.Scene, at: THREE.Vector3): LavaLamp {
   for (let i = 0; i < 30 * 40; i++) lava.step(1 / 30);
   draw(0);
   return {
+    clickables,
+    get colour() { return LAVA_COLOURS[scheme].name; },
+    nextColour() { scheme = (scheme + 1) % LAVA_COLOURS.length; applyColour(scheme); draw(last < 0 ? 0 : last); return LAVA_COLOURS[scheme].name; },
     focus(on) { focused = on; },
     tick(t, dt) {
       simAcc += dt;

@@ -138,10 +138,11 @@ button.link { background: none; border: 0; padding: 6px 0; color: var(--amber); 
 #nav button { white-space: nowrap; }
 
 /* Holding a drink: a small control to set it down, above the hand. */
-#drink-down {
+#drink-down, #cigar-down {
   position: fixed; right: 18px; bottom: 64px; z-index: 6;
   padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(233,220,194,.35);
   background: rgba(20,12,7,.72); color: var(--cream); font-size: 13px; cursor: pointer;
 }
-#drink-down:hover { background: rgba(40,24,14,.9); }
+#drink-down:hover, #cigar-down:hover { background: rgba(40,24,14,.9); }
+#cigar-down { right: auto; left: 18px; }
 #bar-take { margin-top: 10px; }

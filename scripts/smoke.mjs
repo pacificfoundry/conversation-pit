@@ -184,6 +184,11 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   await page.click('[data-go="lava"]'); await page.waitForTimeout(3000);
   await shot(page, 'd10_lava');
   check('lava lamp pad', await page.evaluate(() => window.pit.station) === 'lava', null);
+  // Tap the lamp: other wax, another liquid.
+  const lamp = await page.evaluate(() => { for (const y of [0.85, 0.75, 0.95, 0.65]) { const p = window.pit.pointOnScreen(3.55, y, -3.1); if (window.pit.pickAt(p.x, p.y)?.action?.lava) return { ...p, before: window.pit.lava.colour }; } return null; });
+  if (lamp) { await page.mouse.click(lamp.x, lamp.y); await page.waitForTimeout(1500); }
+  const lampNow = await page.evaluate(() => ({ colour: window.pit.lava.colour, hint: document.getElementById('hint').textContent }));
+  check('tapping the lava lamp changes its colours', !!lamp && lampNow.colour !== lamp.before && lampNow.hint.startsWith('The lamp now has'), { lamp, lampNow });
   // Drag to look: the view turns and the station stays.
   const here = await page.evaluate(() => window.pit.station);
   await page.mouse.move(640, 400); await page.mouse.down(); await page.mouse.move(760, 380, { steps: 4 }); await page.mouse.up();
@@ -192,7 +197,7 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   // Pillows: they lie still in the pit; a tap tosses one, a drag carries one.
   const poses = () => page.evaluate(() => window.pit.pillows.meshes.map((_, i) => window.pit.pillows.pose(i)));
   const rest = await poses();
-  check('pillows rest inside the pit', rest.length === 24 && rest.every((p) => Math.hypot(p.x, p.z) < 3 && p.y > -0.7 && p.y < 0.5), rest.length);
+  check('pillows rest inside the pit', rest.length === 19 && rest.every((p) => Math.hypot(p.x, p.z) < 3 && p.y > -0.7 && p.y < 0.5), rest.length);
   await page.click('[data-go="pit"]'); await page.waitForTimeout(2500);
   const onScreen = await page.evaluate(() => window.pit.pillows.meshes.map((_, i) => ({ i, ...window.pit.pillowOnScreen(i), x3: window.pit.pillows.pose(i).x })));
   const target = onScreen.find((p) => p.x3 < -1.8 && p.x > 200 && p.x < 1080 && p.y > 150 && p.y < 650);
@@ -279,11 +284,10 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   // Moon at tonight's phase, shooting stars and the owl come by.
   const life = await page.evaluate(() => {
     window.pit.sky.shootNow(0.5, true); window.pit.sky.owlNow(0.5);
-    const age = (((Date.now() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000) % 29.530588853 + 29.530588853) % 29.530588853;
-    return { moon: window.pit.sky.moon, expect: (1 - Math.cos(2 * Math.PI * age / 29.530588853)) / 2, stars: window.pit.sky.stars, owls: window.pit.sky.owls };
+    return { moon: window.pit.sky.moon, rolls: window.pit.sky.moonRolls, stars: window.pit.sky.stars, owls: window.pit.sky.owls };
   });
   await page.waitForTimeout(2500);
-  check('the window sky: tonight\'s moon, a shooting star, an owl', Math.abs(life.moon.lit - life.expect) < 0.01 && life.stars >= 1 && life.owls >= 1, life);
+  check('the window sky: a visible moon in a fresh phase, a shooting star, an owl', life.moon.lit > 0.05 && life.rolls >= 1 && life.stars >= 1 && life.owls >= 1, life);
   await shot(page, 'd11d_window_life');
   // The cabinet: tap the glass and the doors open.
   await page.click('[data-go="cabinet"]'); await page.waitForTimeout(3000);
@@ -291,6 +295,41 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   await page.mouse.click(door.x, door.y); await page.waitForTimeout(2500);
   check('tapping the cabinet glass opens it', await page.evaluate(() => window.pit.cabinet.open), door);
   await shot(page, 'd12_cabinet');
+  // The cigar ritual: open the humidor, take a cigar, cut it, light it, draw on it.
+  const tapAt = async (expr, arg) => { const p = await page.evaluate(expr, arg); if (p && !p.behind) await page.mouse.click(p.x, p.y); await page.waitForTimeout(2000); return p; };
+  const box = await tapAt(() => window.pit.smokingOnScreen('cigar', 2));
+  check('tapping the humidor opens its lid', await page.evaluate(() => window.pit.smoking.humidor.open), box);
+  await page.waitForTimeout(1500);
+  const cig = await tapAt(() => window.pit.smokingOnScreen('cigar', 2));
+  const inLeft = await page.evaluate(() => ({ held: !!window.pit.cigarHand.held, at: window.pit.cigarOnScreen(), slot: window.pit.smoking.humidor.slots[2] === null, button: !document.getElementById('cigar-down').hidden }));
+  check('tapping a cigar puts it in your left hand', inLeft.held && inLeft.slot && inLeft.at.x < 640 && inLeft.at.y > 400 && inLeft.button, { cig, inLeft });
+  await tapAt(() => window.pit.smokingOnScreen('cutter'));
+  check('the cutter takes the cap off', await page.evaluate(() => window.pit.cigarHand.held?.burn.cut === true && !window.pit.cigarHand.held.burn.lit), await page.evaluate(() => document.getElementById('hint').textContent));
+  await tapAt(() => window.pit.smokingOnScreen('lighter'));
+  const lit = await page.evaluate(() => ({ lit: window.pit.cigarHand.held?.burn.lit, busy: window.pit.cigarHand.busy, lighterHome: window.pit.smoking.lighter.visible, flame: window.pit.smoking.lighter.getObjectByName('flame').visible, hint: document.getElementById('hint').textContent }));
+  check('the lighter lights it, then goes out by itself', lit.lit && !lit.busy && lit.lighterHome && !lit.flame, lit);
+  await tapAt(() => window.pit.cigarOnScreen());
+  const puffed = await page.evaluate(() => ({ puffs: window.pit.cigarHand.held?.burn.puffs, burnt: window.pit.cigarHand.held?.burn.burnt, hint: document.getElementById('hint').textContent }));
+  check('tapping the cigar in your hand takes a puff', puffed.puffs === 1 && puffed.burnt > 0 && puffed.hint.startsWith('A slow draw'), puffed);
+  await shot(page, 'd12b_cigar_lit');
+  // In the fireside chair: rest it in the stand at your left, take a drink, pick the cigar back up.
+  await page.click('[data-go="fireside"]'); await page.waitForTimeout(3500);
+  await page.click('#cigar-down'); await page.waitForTimeout(2500);
+  const stand = await page.evaluate(() => ({ rests: window.pit.smoking.rests.map((r) => r.label + ':' + !!r.cigar), at: window.pit.smokingOnScreen('rest', 0), held: !!window.pit.cigarHand.held }));
+  check('in the chair: the cigar rests in the stand at your left, in view', !stand.held && stand.rests[0] === 'the smoking stand:true' && !!stand.at && !stand.at.behind && stand.at.x > 0 && stand.at.x < 640 && stand.at.y > 0 && stand.at.y < 800, stand);
+  await shot(page, 'd12c_fireside_stand');
+  const glassAt = await page.evaluate(() => { const sp = window.pit.spots.find((x) => x.drink); return sp ? window.pit.screenOf(sp.pos.clone().setY(sp.pos.y + 0.05)) : null; });
+  if (glassAt) { await page.mouse.click(glassAt.x, glassAt.y); await page.waitForTimeout(2000); }
+  const restAt = await tapAt(() => window.pit.smokingOnScreen('rest', 0));
+  const both = await page.evaluate(() => ({ drink: !!window.pit.hand.held, cigar: !!window.pit.cigarHand.held, lit: window.pit.cigarHand.held?.burn.lit }));
+  check('a drink in the right hand and the cigar in the left, together', both.drink && both.cigar && both.lit, { glassAt, restAt, both });
+  await shot(page, 'd12d_drink_and_cigar');
+  // In the pit: the ashtray on the coffee table.
+  await page.click('[data-go="pit"]'); await page.waitForTimeout(3500);
+  await page.click('#cigar-down'); await page.waitForTimeout(2500);
+  const tray = await page.evaluate(() => ({ rests: window.pit.smoking.rests.map((r) => !!r.cigar), at: window.pit.smokingOnScreen('rest', 1) }));
+  check('in the pit: the cigar rests in the ashtray on the coffee table, in view', tray.rests[1] && !tray.rests[0] && !!tray.at && !tray.at.behind && tray.at.x > 0 && tray.at.x < 1280 && tray.at.y > 0 && tray.at.y < 800, tray);
+  await shot(page, 'd12e_pit_ashtray');
 });
 
 // Spotify from the front door: Connect, sign in (Spotify's pages are stood in for

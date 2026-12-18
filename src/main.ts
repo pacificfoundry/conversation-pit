@@ -11,6 +11,8 @@ import { loadSurfaces, QUALITY_HIGH, QUALITY_PHONE, type Quality } from './scene
 import { buildPads } from './scene/pads';
 import { buildOutside } from './scene/outside';
 import { buildHand } from './scene/hand';
+import { buildCigarHand } from './scene/cigar-hand';
+import type { Rest } from './scene/cigar';
 import type { Drink } from './scene/drink';
 import type { Spot } from './scene/bar';
 import { route } from './nav/path';
@@ -43,7 +45,10 @@ async function main(): Promise<void> {
   // ?q=lo or ?q=hi overrides, for testing.
   const qParam = new URLSearchParams(location.search).get('q');
   const phone = matchMedia('(pointer: coarse)').matches;
-  const quality: Quality = qParam === 'lo' ? QUALITY_PHONE : qParam === 'hi' ? QUALITY_HIGH : phone ? QUALITY_PHONE : QUALITY_HIGH;
+  // A computer that ran the room slowly last time starts in the lighter version.
+  let remembered: string | null = null;
+  try { remembered = localStorage.getItem('pit-quality'); } catch { /* private mode */ }
+  const quality: Quality = qParam === 'lo' ? QUALITY_PHONE : qParam === 'hi' ? QUALITY_HIGH : phone || remembered === 'lo' ? QUALITY_PHONE : QUALITY_HIGH;
   renderer.setPixelRatio(Math.min(devicePixelRatio, quality === QUALITY_PHONE ? 1.75 : 2));
   renderer.setClearColor(0x000000, 0);
   // Film-like response: highlights roll off instead of clipping, as a camera sees a lamp-lit room.
@@ -87,6 +92,8 @@ async function main(): Promise<void> {
   const hand = buildHand(reducedMotion);
   hand.scene.environment = room.scene.environment;
   hand.scene.environmentIntensity = 0.8;
+  // The cigar in your left hand, drawn in the same pass at the bottom left.
+  const cigarHand = buildCigarHand(hand.scene, hand.camera, reducedMotion);
 
   // Portrait phones need a wider view; some stations (a seat) want one too.
   const fovFor = (name: StationName) => Math.max(innerWidth / innerHeight < 1 ? 72 : 55, (STATIONS[name].fov ?? 0) + (innerWidth / innerHeight < 1 ? 12 : 0));
@@ -99,6 +106,7 @@ async function main(): Promise<void> {
     camera.fov = fovFor(station);
     camera.updateProjectionMatrix();
     hand.resize(w, h);
+    cigarHand.resize(w, h);
   };
   addEventListener('resize', () => { resize(); const f = framed(station); goal.pos.copy(f.pos); goal.look.copy(f.look); });
   resize();
@@ -154,8 +162,10 @@ async function main(): Promise<void> {
     const curve = new THREE.CatmullRomCurve3(path, false, 'centripetal');
     const length = curve.getLength();
     if (length < 0.3) return; // a small shift: the usual easing does it
-    walk = { curve, t0: performance.now(), dur: THREE.MathUtils.clamp(length / 1.5, 0.9, 7) * 1000, fromLook: look.clone() };
+    // A brisk walk (2.4 m/s), never more than 3.5 s across the room; tap or press a key to arrive at once.
+    walk = { curve, t0: performance.now(), dur: THREE.MathUtils.clamp(length / 2.4, 0.6, 3.5) * 1000, fromLook: look.clone() };
   };
+  const arrive = () => { walk = null; pos.copy(goal.pos); look.copy(goal.look); };
   const smooth = (a: number, b: number, x: number) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   const tangent = new THREE.Vector3(), ahead = new THREE.Vector3();
   const stepWalk = (now: number): boolean => {
@@ -282,6 +292,94 @@ async function main(): Promise<void> {
   $('bar-take').addEventListener('click', () => { const sp = room.spots.find((x) => x.drink === room.bar.ready()); if (sp) take(sp); });
   $('drink-down').addEventListener('click', setDown);
 
+  // Cigars: from the humidor, cut, lit, smoked in the left hand, rested in an ashtray.
+  const { smoking } = room;
+  const seenOnScreen = (p: THREE.Vector3) => {
+    const v = p.clone().project(camera);
+    if (!(v.z < 1 && Math.abs(v.x) < 0.92 && v.y > -0.84 && v.y < 0.9)) return false;
+    const panel = openPanel(), x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
+    return !panel || x < panel.left || x > panel.right || y < panel.top || y > panel.bottom;
+  };
+  const cigarUi = () => {
+    const c = cigarHand.held;
+    $('cigar-down').hidden = !c || !!cigarHand.busy;
+    if (c) $('cigar-down').textContent = c.burn.lit ? 'Rest your cigar' : 'Put the cigar down';
+  };
+  const takeCigar = (i: number) => {
+    if (cigarHand.held) { hint(cigarHand.held.burn.lit ? 'One at a time. Rest the one you have in an ashtray first.' : 'You already have one in hand. Tap the cutter next.'); return; }
+    const c = smoking.humidor.take(i); if (!c) return;
+    cigarHand.hold(c);
+    hint('A robusto, in your left hand. Tap the cutter to take the cap off.');
+    cigarUi();
+  };
+  const restCigar = (r?: Rest) => {
+    const c = cigarHand.held; if (!c || cigarHand.busy) return;
+    const here = camera.position;
+    // A tapped ashtray, or else the nearest free one within reach, preferring one in view.
+    const near = smoking.rests.filter((x) => !x.cigar && x.notch.distanceTo(here) <= REACH).sort((a, b) => a.notch.distanceTo(here) - b.notch.distanceTo(here));
+    const to = r ?? near.find((x) => seenOnScreen(x.notch)) ?? near[0];
+    if (!c.burn.lit && !c.burn.spent && !r && !to && station === 'cabinet') {
+      // Not lit yet: back in the humidor it goes.
+      cigarHand.release(); c.group.removeFromParent(); smoking.humidor.restock(); hint('Back in the humidor.'); cigarUi(); return;
+    }
+    if (!to) { hint('No ashtray within reach. There is a smoking stand by the fireside chair and a tray on the coffee table in the pit.'); return; }
+    if (to.cigar) { hint(`There is already a cigar in ${to.label}.`); return; }
+    cigarHand.release();
+    if (c.burn.spent) {
+      // Down to the band: stubbed out, and a fresh one goes in the humidor.
+      smoking.humidor.restock();
+      hint(`Stubbed out in ${to.label}. There are more in the humidor.`);
+    } else {
+      smoking.rest(c, to);
+      hint(c.burn.lit ? `Resting in ${to.label}, still going. Tap it to pick it up.` : `Set down in ${to.label}.`);
+    }
+    cigarUi();
+  };
+  const liftCigar = (i: number) => {
+    const r = smoking.rests[i]; if (!r?.cigar) return;
+    if (cigarHand.held) { hint('Your left hand is full.'); return; }
+    const c = smoking.lift(r); if (!c) return;
+    cigarHand.hold(c);
+    hint(c.burn.lit ? 'Back in hand. Tap the cigar to take a puff.' : 'Back in hand.');
+    cigarUi();
+  };
+  const puff = () => {
+    const c = cigarHand.held; if (!c) return;
+    if (!c.burn.cut) { hint('Cut the cap first: tap the cutter in the cabinet.'); return; }
+    if (!c.burn.lit) { hint('Light it first: tap the lighter in the cabinet.'); return; }
+    if (c.burn.spent) { hint('Down to the band. Rest it in an ashtray and let it go out.'); return; }
+    cigarHand.puff();
+  };
+  cigarHand.onDone = (step, ashDropped) => {
+    const c = cigarHand.held;
+    if (step === 'cut') hint('Cap off, clean cut. Now tap the lighter.');
+    else if (step === 'light') hint('Lit, and the lighter is out. Tap the cigar to take a puff; rest it in an ashtray when you like.');
+    else if (c) hint(c.burn.spent ? 'That was the last of it. Rest it in an ashtray.' : ashDropped ? 'The ash fell. Mind the rug.' : `A slow draw. About ${Math.round(c.burn.left * 100)}% left.`);
+    cigarUi();
+  };
+  const cigarAct = (a: { cigar: string; i?: number }) => {
+    if (a.cigar === 'rest') { liftCigar(a.i!); return; }
+    if (a.cigar === 'tray') { if (cigarHand.held) restCigar(smoking.rests[a.i!]); else hint(`An ashtray. Light a cigar at the cabinet and you can rest it here.`); return; }
+    if (station !== 'cabinet') { go('cabinet'); return; }
+    if (a.cigar === 'box') {
+      smoking.humidor.toggle();
+      hint(smoking.humidor.open ? 'Cedar and tobacco. Tap a cigar to take it.' : 'The humidor is closed.');
+    } else if (a.cigar === 'take') takeCigar(a.i!);
+    else if (a.cigar === 'cutter') {
+      const c = cigarHand.held;
+      if (!c) hint('Take a cigar from the humidor first.');
+      else if (c.burn.cut) hint(c.burn.lit ? 'It is already cut and lit.' : 'Already cut. Now the lighter.');
+      else { cigarHand.cut(smoking.cutter); cigarUi(); }
+    } else if (a.cigar === 'lighter') {
+      const c = cigarHand.held;
+      if (!c) hint('Take a cigar from the humidor first.');
+      else if (!c.burn.cut) hint('Cut the cap first: tap the cutter.');
+      else if (c.burn.lit) hint('It is already lit. Tap it to take a puff.');
+      else { hint('Toasting the foot...'); cigarHand.light(smoking.lighter); cigarUi(); }
+    }
+  };
+  $('cigar-down').addEventListener('click', () => restCigar());
+
   // Music and the record ritual. The jukebox is paused; the turntable is the player.
   const music = new MusicController();
   music.onState((s) => tv.setDucked(s.playing));
@@ -305,7 +403,7 @@ async function main(): Promise<void> {
   let pillowDown: { i: number; point: THREE.Vector3 } | null = null, carrying = false;
   const label = $('padlabel');
   const glasses = () => room.spots.flatMap((sp) => (sp.drink ? [sp.drink.glass] : []));
-  const tappable = () => [...room.clickables, ...pads.targets, ...glasses()];
+  const tappable = () => [...room.clickables, ...smoking.clickables, ...pads.targets, ...glasses()];
   canvas.addEventListener('pointerdown', (e) => {
     downAt = { x: e.clientX, y: e.clientY, yaw, pitch };
     looking = false;
@@ -356,6 +454,7 @@ async function main(): Promise<void> {
       canvas.style.cursor = 'grab'; label.hidden = false; label.textContent = 'Pick up the drink';
       label.style.left = `${e.clientX + 14}px`; label.style.top = `${e.clientY - 10}px`; pads.hover(null); return;
     }
+    if (cigarHand.hit(e.clientX, e.clientY)) { canvas.style.cursor = 'pointer'; label.hidden = false; label.textContent = cigarHand.held?.burn.lit ? 'Take a puff' : 'Your cigar'; label.style.left = `${e.clientX + 14}px`; label.style.top = `${e.clientY - 30}px`; pads.hover(null); return; }
     if (hand.hit(e.clientX, e.clientY)) { canvas.style.cursor = 'pointer'; label.hidden = false; label.textContent = 'Take a sip'; label.style.left = `${e.clientX - 90}px`; label.style.top = `${e.clientY - 30}px`; pads.hover(null); return; }
     pads.hover(name ?? null);
     canvas.style.cursor = pillow ? 'grab' : h ? 'pointer' : '';
@@ -378,7 +477,10 @@ async function main(): Promise<void> {
     if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) return;
     downAt = null;
     if (hand.hit(e.clientX, e.clientY)) { sip(); return; }
+    if (cigarHand.hit(e.clientX, e.clientY)) { puff(); return; }
     const hit = pick(e, tappable());
+    // A tap on nothing in particular while walking: be there now.
+    if (!hit && walk) { arrive(); return; }
     if (hit && typeof hit.object.userData.drink === 'number') { const sp = room.spots.find((x) => x.drink?.id === hit.object.userData.drink); if (sp) take(sp); return; }
     if (hit) act(hit.object.userData.action as Action, hit.point);
   });
@@ -398,15 +500,20 @@ async function main(): Promise<void> {
       if (station !== 'turntable') go('turntable');
       void vinyl.toggle();
     } else if ('pillow' in a) room.pillows.toss(a.pillow);
+    else if ('cigar' in a) cigarAct(a);
     else if ('cabinet' in a) {
       if (station !== 'cabinet') go('cabinet');
       else room.cabinet.toggle();
+    } else if ('lava' in a) {
+      if (station !== 'lava') go('lava');
+      else hint(`The lamp now has ${room.lava.nextColour()}. Tap again for another.`);
     }
   };
   addEventListener('keydown', (e) => {
     if ((e.target as HTMLElement).closest('input')) return;
     const keys: Record<string, StationName> = { '1': 'room', '2': 'pit', '3': 'tv', '4': 'wall', '5': 'turntable', '6': 'fire', '7': 'window', '8': 'lava', '9': 'bar', '0': 'cabinet' };
     if (keys[e.key]) go(keys[e.key]);
+    else if (walk && (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape')) arrive();
     if (e.key === 'c' || e.key === 'C') { tv.nextChannel(); renderTv(); }
     if (e.key === '+' || e.key === '=') { tv.changeVolume(0.1); renderTv(); }
     if (e.key === '-' || e.key === '_') { tv.changeVolume(-0.1); renderTv(); }
@@ -423,6 +530,16 @@ async function main(): Promise<void> {
     room.fire.unlock();
     void music.unlock();
   };
+  const warm = async () => {
+    try {
+      await renderer.compileAsync(room.scene, camera);
+      if (hand.held === null) await renderer.compileAsync(hand.scene, hand.camera);
+      room.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        for (const mat of m ? (Array.isArray(m) ? m : [m]) : []) for (const v of Object.values(mat)) if (v instanceof THREE.Texture && !(v instanceof THREE.VideoTexture)) renderer.initTexture(v);
+      });
+    } catch { /* an old browser without parallel compile: it compiles on first sight as before */ }
+  };
   const enter = (to: StationName) => {
     $('door').classList.add('open');
     $('hud').hidden = false;
@@ -433,9 +550,14 @@ async function main(): Promise<void> {
     // Back from Spotify's sign-in: straight in to the records, no second knock.
     // There has been no tap on this page yet, so the sound starts on the first one.
     for (const ev of ['click', 'keydown'] as const) addEventListener(ev, startSound, { once: true, capture: true });
+    await warm();
     enter('turntable');
     hint('Spotify is connected. Pick a record from the wall; the sound comes on with your first tap.');
   } else {
+    // Compile every shader and upload every texture now, behind the door, so the first
+    // walk to each corner of the room does not stall while the graphics card catches up.
+    knock.textContent = 'Lighting the fire…';
+    await warm();
     if (returning === 'error') $('door-note').textContent = 'Spotify sign-in did not finish. Try again below, or knock to come in with the demo music.';
     knock.disabled = false; knock.textContent = 'Knock';
     knock.addEventListener('click', () => {
@@ -455,17 +577,23 @@ async function main(): Promise<void> {
   let slow = { frames: 0, time: 0, cuts: 0 };
   renderer.setAnimationLoop((t) => {
     const dt = Math.min(0.1, (t - last) / 1000); last = t;
-    if (++frame % 8 === 0) renderer.shadowMap.needsUpdate = true;
-    if ($('door').hidden && slow.cuts < 2 && ++slow.frames > 10) {
+    // Shadows: redrawn often while something moves (a pillow, a walk), rarely when all is still.
+    if (++frame % (walk || room.pillows.held >= 0 ? 8 : 24) === 0) renderer.shadowMap.needsUpdate = true;
+    if ($('door').hidden && slow.cuts < 3 && ++slow.frames > 10) {
       slow.time += dt;
-      if (slow.frames === 100) {
+      if (slow.frames === 50) {
         const pr = renderer.getPixelRatio();
-        if (slow.time / 90 > 1 / 22 && pr > 1) { renderer.setPixelRatio(Math.max(1, pr * 0.75)); resize(); slow = { frames: 0, time: 0, cuts: slow.cuts + 1 }; }
-        else slow.cuts = 2;
+        if (slow.time / 40 > 1 / 24 && pr > 0.65) {
+          renderer.setPixelRatio(Math.max(0.65, pr * 0.75)); resize(); slow = { frames: 0, time: 0, cuts: slow.cuts + 1 };
+          // Remember a slow computer, so next time the room starts in its lighter version.
+          if (slow.cuts >= 2 && !qParam) try { localStorage.setItem('pit-quality', 'lo'); } catch { /* private mode */ }
+        } else slow.cuts = 3;
       }
     }
-    if (!stepWalk(performance.now())) { pos.lerp(goal.pos, 0.06); look.lerp(goal.look, 0.06); }
-    yawNow += (yaw - yawNow) * (reducedMotion ? 1 : 0.25); pitchNow += (pitch - pitchNow) * (reducedMotion ? 1 : 0.25);
+    // Easing by the clock, not per frame, so a slow computer settles as fast as a quick one.
+    const ease = (rate: number) => (reducedMotion ? 1 : 1 - Math.exp(-rate * dt));
+    if (!stepWalk(performance.now())) { const k = ease(4.5); pos.lerp(goal.pos, k); look.lerp(goal.look, k); }
+    const kl = ease(16); yawNow += (yaw - yawNow) * kl; pitchNow += (pitch - pitchNow) * kl;
     const fov = fovFor(station);
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * (reducedMotion ? 1 : 0.06); camera.updateProjectionMatrix(); }
     camera.position.copy(pos);
@@ -479,8 +607,15 @@ async function main(): Promise<void> {
     let turn = heading - lastHeading; if (turn > Math.PI) turn -= Math.PI * 2; if (turn < -Math.PI) turn += Math.PI * 2;
     lastHeading = heading;
     hand.tick(dt, camera.position.distanceTo(lastPos) / Math.max(dt, 1e-3), turn / Math.max(dt, 1e-3));
-    lastPos.copy(camera.position);
+    cigarHand.tick(dt, camera.position.distanceTo(lastPos) / Math.max(dt, 1e-3), turn / Math.max(dt, 1e-3));
     if (frame % 30 === 0 && hand.held) hand.avoid(openPanel());
+    if (frame % 30 === 0 && cigarHand.held) cigarHand.avoid(openPanel());
+    lastPos.copy(camera.position);
+    if (frame % 6 === 0 && cigarHand.held) {
+      // The rest button rides above the cigar.
+      const g = cigarHand.onScreen(), b = $('cigar-down');
+      b.style.left = `${Math.round(Math.max(8, g.x - b.offsetWidth / 2))}px`; b.style.top = `${Math.round(g.y - 120)}px`; b.style.bottom = 'auto';
+    }
     if (frame % 6 === 0 && hand.held) {
       // The set-down button rides above the glass.
       const g = hand.onScreen(), b = $('drink-down');
@@ -491,7 +626,7 @@ async function main(): Promise<void> {
     turntable.tick(dt, reducedMotion);
     room.decor.forEach((d) => d.tick(t / 1000, dt));
     renderer.render(room.scene, camera);
-    if (hand.held) {
+    if (hand.held || cigarHand.held || cigarHand.smoke.alive) {
       // Over the room, with its own depth, so the glass never sinks into a wall.
       renderer.autoClear = false; renderer.clearDepth(); renderer.render(hand.scene, hand.camera); renderer.autoClear = true;
     }
@@ -514,7 +649,16 @@ async function main(): Promise<void> {
     /** A floor pad's centre, on screen. */
     padOnScreen: (n: StationName) => screenOf(STATIONS[n].pad),
     lava: room.lava, fire: room.fire, pillows: room.pillows, bar: room.bar, cabinet: room.cabinet,
-    hand, sky: outside.life, spots: room.spots,
+    hand, sky: outside.life, spots: room.spots, smoking, cigarHand,
+    /** The cigar in the left hand, on screen. */
+    cigarOnScreen: () => cigarHand.onScreen(),
+    /** A cigar in the humidor, the cutter, the lighter, or a cigar in a rest, on screen. */
+    smokingOnScreen: (what: 'cigar' | 'cutter' | 'lighter' | 'rest' | 'tray', i = 0) => {
+      const o = what === 'cigar' ? smoking.humidor.slots[i]?.group : what === 'cutter' ? smoking.cutter : what === 'lighter' ? smoking.lighter : what === 'rest' ? smoking.rests[i].cigar?.group : smoking.rests[i].tray;
+      if (!o) return null;
+      const p = what === 'cigar' || what === 'rest' ? o.localToWorld(new THREE.Vector3(0.06, 0, 0)) : o.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, what === 'lighter' ? 0.03 : 0.01, 0));
+      return screenOf(p);
+    },
     /** The finished drink on the bar mat, on screen. */
     readyOnScreen: () => { const d = room.bar.ready(); return d ? screenOf(d.group.localToWorld(new THREE.Vector3(0, 0.05, 0))) : null; },
     handOnScreen: () => hand.onScreen(),

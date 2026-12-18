@@ -7,13 +7,14 @@ import { currentQuality, fabric, shadow, SHAG_SPAN, shagTextures, surface } from
 import { arcPiping, cappedLathe, seatCushionGeometry, tuftedBackGeometry } from './upholstery';
 import { Turntable } from '../turntable/turntable';
 import { RecordWall } from '../wall/record-wall';
-import { arcLamp, beams, coffeeTable, fireplace, hifiFurniture, plants, stoneRim, type Decor, type Fire } from './decor';
+import { arcLamp, beams, coffeeTable, entry, fireplace, hifiFurniture, plants, stoneRim, type Decor, type Fire } from './decor';
 import { lavaLamp, type LavaLamp } from './lava';
 import { buildPillows, type Pillows } from './pillows';
 import { buildBar, type Bar, type Spot } from './bar';
-import { buildFireside, FIRESIDE_VIEW, type Fireside } from './fireside';
+import { buildFireside, FIRESIDE_VIEW, firesideAt, type Fireside } from './fireside';
 import { contactShadows } from './contact';
-import { buildCabinet, type Cabinet } from './cabinet';
+import { buildCabinet, CABINET, type Cabinet } from './cabinet';
+import { buildSmoking, type Smoking } from './cigar';
 
 /**
  * The living room: floor with the sunken pit, wood-panel walls, the TV console,
@@ -28,7 +29,9 @@ export type Action =
   | { needle: true }
   | { start: true }
   | { pillow: number }
-  | { cabinet: true };
+  | { cabinet: true }
+  | { cigar: 'box' | 'take' | 'cutter' | 'lighter' | 'rest' | 'tray'; i?: number }
+  | { lava: true };
 
 export type StationName = 'room' | 'pit' | 'tv' | 'wall' | 'turntable' | 'fire' | 'fireside' | 'window' | 'lava' | 'bar' | 'cabinet';
 
@@ -46,6 +49,7 @@ export interface Room {
   pillows: Pillows;
   bar: Bar;
   cabinet: Cabinet;
+  smoking: Smoking;
   fireside: Fireside;
   /** Everywhere a drink can be set down: the bar mat, the coffee table, the side table, the hearth. */
   spots: Spot[];
@@ -212,7 +216,7 @@ export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pi
   for (const [len, x, z, ry] of [[16, 0, -5.98, 0], [12, -7.98, 0, Math.PI / 2], [12, 7.98, 0, Math.PI / 2], [16, 0, 5.98, 0]] as const) {
     const base = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, 0.03), trim); base.position.set(x, 0.06, z); base.rotation.y = ry; scene.add(base);
   }
-  const door = woodBox('teak', 1.0, 2.1, 0.05, 0xd06030); door.position.set(0, 1.05, 5.97); scene.add(door);
+  entry(scene); // the front door, cased, with a knob, and a genkan-style entry beside it
 
   // Art glass windows either side of the fireplace: leaded colour round the edge,
   // clear glass in the middle, set in a deep reveal, with the night beyond.
@@ -323,6 +327,7 @@ export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pi
 
   const fire = fireplace(scene);
   const lava = lavaLamp(scene, new THREE.Vector3(3.55, 0, -3.1));
+  clickables.push(...lava.clickables);
   // The corner bar and, beside it, the smoking cabinet.
   const bar = buildBar(scene, !!opts.reduced, clickables);
   const cabinet = buildCabinet(scene, !!opts.reduced);
@@ -344,10 +349,13 @@ export function buildRoom(opts: { pileLayers: number; reduced?: boolean } = { pi
   const others = spots.filter((sp) => !bar.spots.includes(sp));
   const drinks: Decor = { tick() { for (const sp of others) sp.drink?.update(); } };
   contactShadows(scene);
-  const decor: Decor[] = [fire, lava, pillows, bar, cabinet, drinks];
+  // Cigars: the humidor and tools in the cabinet, ashtrays by the chair and in the pit.
+  // (Its clickables change as cigars are taken and set down, so the pointer asks it each time.)
+  const smoking = buildSmoking(scene, cabinet.group, CABINET.split, firesideAt, !!opts.reduced);
+  const decor: Decor[] = [fire, lava, pillows, bar, cabinet, drinks, smoking];
   finish(scene);
 
-  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, power, screenSize }, wall, turntable, nowPlaying, decor, fire, lava, pillows, bar, cabinet, fireside, spots };
+  return { scene, clickables, tv: { group: tvGroup, screen, overlay, dial, power, screenSize }, wall, turntable, nowPlaying, decor, fire, lava, pillows, bar, cabinet, fireside, spots, smoking };
 }
 
 /**
@@ -366,10 +374,10 @@ export const STATIONS: Record<StationName, Station> = {
   tv: { pos: V3(-3.35, 1.12, 0), look: V3(-5.4, 0.92, 0), pad: V3(-3.45, 0.092, 0.0), label: 'TV', hint: 'A 1950s set. Tap the screen or the dial to change channel; the cream knob turns it on and off.' },
   wall: { pos: V3(0, 1.9, -3.45), look: V3(0, 1.75, -6), pad: V3(0, 0.092, -3.55), label: 'Records', hint: 'Tap a record to pull it off the wall.', phoneDrop: 0.25 },
   turntable: { pos: V3(0.92, 1.3, -4.88), look: V3(0.92, 0.66, -5.68), pad: V3(0.92, 0.005, -4.78), label: 'Turntable', hint: 'Drag the needle onto a track, then press Start.', phoneDrop: 0.42 },
-  fire: { pos: V3(5.45, 0.98, 0.6), look: V3(7.5, 0.68, 0.6), pad: V3(5.45, 0.005, 0.6), label: 'Fireplace', hint: 'By the fire. Drag to look around.' },
+  fire: { pos: V3(5.45, 0.98, 0.6), look: V3(7.5, 0.68, 0.6), pad: V3(5.45, 0.085, 0.6), label: 'Fireplace', hint: 'By the fire. Drag to look around.' },
   fireside: { pos: FIRESIDE_VIEW.pos, look: FIRESIDE_VIEW.look, pad: FIRESIDE_VIEW.pad, label: 'Fireside', hint: 'In the leather chair by the fire, feet up. Your side table is at your right hand.', fov: 66, seated: true },
   window: { pos: V3(6.6, 1.25, -1.85), look: V3(8.6, 1.98, -1.85), pad: V3(6.6, 0.005, -1.85), label: 'Window', hint: 'The night sky over the hills. Sit a while: shooting stars, crows, an owl, the odd plane. (Milky Way photo: ESO/S. Brunier, CC BY 4.0)' },
-  lava: { pos: V3(3.02, 0.86, -2.58), look: V3(3.55, 0.8, -3.1), pad: V3(2.95, 0.092, -2.5), label: 'Lava lamp', hint: 'The lava lamp, up close. The wax rises as the bulb warms it.' },
+  lava: { pos: V3(3.02, 0.86, -2.58), look: V3(3.55, 0.8, -3.1), pad: V3(2.95, 0.092, -2.5), label: 'Lava lamp', hint: 'The lava lamp, up close. The wax rises as the bulb warms it. Tap the lamp for other colours.' },
   bar: { pos: V3(6.1, 1.5, -3.2), look: V3(6.1, 1.1, -5.5), pad: V3(6.1, 0.005, -3.35), label: 'Bar', hint: 'The bar. Pick a drink and watch it made.' },
-  cabinet: { pos: V3(3.3, 1.42, -4.3), look: V3(3.3, 1.12, -5.9), pad: V3(3.3, 0.005, -4.5), label: 'Cabinet', hint: 'The smoking cabinet. 21+ adults only. Tap the glass to open it.' },
+  cabinet: { pos: V3(3.3, 1.38, -4.72), look: V3(3.33, 1.02, -5.9), pad: V3(3.3, 0.005, -4.5), label: 'Cabinet', hint: 'The smoking cabinet. 21+ adults only. Tap the glass to open it.' },
 };

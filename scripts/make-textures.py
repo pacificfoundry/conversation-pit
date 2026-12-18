@@ -396,6 +396,57 @@ def concrete(size=2048, span_mm=2440, seed=70):
     save('concrete_rgh', np.clip(rough, 0.05, 1), size, 75)
 
 
+def slumpblock(size=2048, span_mm=1220, seed=90):
+    """Slump block: concrete masonry pressed out of the mould while still wet so its
+    faces bulge and its edges sag like adobe brick. The 1970s desert-modern stand-in
+    for adobe. Units are 16 x 8 in (406 x 203 mm nominal) in running bond with
+    deep raked joints. Tiles both ways (3 units across, 6 courses down)."""
+    H = W = size
+    px = span_mm / size
+    y, x = np.mgrid[0:H, 0:W].astype(F32)
+    y_mm, x_mm = y * px, x * px
+    course, unit = span_mm / 6.0, span_mm / 3.0
+    ri = np.floor(y_mm / course).astype(np.int64)
+    off = (ri % 2) * unit / 2  # running bond, half-unit offset
+    xu = (x_mm + off) % span_mm
+    ci = np.floor(xu / unit).astype(np.int64)
+    sid = (ri % 6) * 10 + ci
+    u = (xu - ci * unit) / unit            # 0..1 across the unit
+    v = (y_mm - ri * course) / course      # 0..1 down the course
+    # Each unit sags a little differently: a lumpy, uneven outline.
+    wob = spectral(H, W, 2.0, seed=seed + 1, lo=8, hi=60)
+    jx, jy = 5.0 / unit, 5.0 / course      # half joint, in unit fractions
+    ex = np.minimum(u, 1 - u) * unit
+    ey = np.minimum(v, 1 - v) * course
+    edge = np.minimum(ex, ey) + 1.6 * wob
+    joint = 4.5
+    face = smoothstep(joint, joint + 2.5, edge)
+    # The slumped face: a broad pillow bulge, sagging lower edge, plus wet-trowel ripples.
+    bulge = np.sin(np.clip(u, 0, 1) * np.pi) ** 0.35 * np.sin(np.clip(v, 0, 1) * np.pi) ** 0.6
+    sag = smoothstep(0.55, 1.0, v) * (0.6 + 0.8 * hash01(sid, seed + 2))
+    ripple = spectral(H, W, 1.8, ax=3.0, ay=1.0, seed=seed + 3, lo=30, hi=400)
+    grit = spectral(H, W, 0.6, seed=seed + 4, lo=300)
+    pits = smoothstep(2.3, 3.2, spectral(H, W, 0.2, seed=seed + 5))
+    roll = smoothstep(joint, joint + 30 + 14 * hash01(sid, seed + 6), edge)
+    hgt = roll * (14 * bulge + 5 * sag + 1.4 * ripple + 0.25 * grit - 1.2 * pits) - 14 * (1 - face)
+
+    palette = np.array([srgb(c) for c in ('#b68e68', '#a98262', '#bf9a73', '#9f7a5b', '#b38a63', '#c4a07c', '#a5805f')])
+    base = palette[(hash01(sid, seed + 7) * len(palette)).astype(np.int64)]
+    mott = spectral(H, W, 2.6, seed=seed + 8)
+    tone = 1 + 0.06 * mott + 0.05 * ripple * roll + 0.03 * grit - 0.18 * pits + 0.10 * (hash01(sid, seed + 9) - 0.5)
+    # Darker where the face rolls into the joint (it catches less light and more grime).
+    tone *= 0.78 + 0.22 * roll
+    col = base * tone[..., None]
+    soot = smoothstep(0.8, 2.4, spectral(H, W, 3.0, seed=seed + 10)) * 0.12
+    col *= (1 - soot)[..., None]
+    mortar = srgb('#8c7a66') * (1 + 0.08 * grit[..., None])
+    col = col * face[..., None] + mortar * 0.72 * (1 - face[..., None])
+    rough = 0.86 + 0.06 * grit + 0.06 * pits - 0.06 * roll * hash01(sid, seed + 11)
+    save('slumpblock_col', col, size, 90)
+    save('slumpblock_nrm', normal_map(hgt, px, 0.55), size, 85)
+    save('slumpblock_rgh', np.clip(rough, 0, 1), size, 75)
+
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     only = set(sys.argv[2:])
@@ -409,6 +460,7 @@ if __name__ == '__main__':
         'boucle': boucle,
         'ledgestone': ledgestone,
         'concrete': concrete,
+        'slumpblock': slumpblock,
         'shag': shag,
     }
     for name, job in jobs.items():

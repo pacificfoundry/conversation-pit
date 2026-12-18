@@ -225,7 +225,7 @@ const quat = (c: CANNON.Quaternion): [number, number, number, number] => [c.x, c
  */
 export function pillowLayout(gap: number): { kind: 'back' | 'throw'; spec: PillowSpec }[] {
   const out: { kind: 'back' | 'throw'; spec: PillowSpec }[] = [];
-  const n = 18, span = Math.PI * 2 - gap - 0.3;
+  const n = 16, span = Math.PI * 2 - gap - 0.3;
   for (let i = 0; i < n; i++) {
     const wob = ((i * 7) % 5) - 2, slump = i % 6 === 4;
     const phi = gap / 2 + 0.15 + (span * (i + 0.5)) / n + wob * 0.012;
@@ -237,10 +237,7 @@ export function pillowLayout(gap: number): { kind: 'back' | 'throw'; spec: Pillo
   const throws: [number, number, number, number, number][] = [
     // phi, radius, height, tilt, spin
     [1.2, 2.35, -0.1, -0.5, 0.25],
-    [2.4, 2.3, -0.1, -0.9, -0.4],
-    [3.1, 2.4, -0.05, -0.4, 0.6],
     [4.0, 2.3, -0.1, -1.2, 0.2],
-    [5.0, 2.35, -0.1, -0.6, -0.3],
     [2.0, 1.4, -0.45, -1.45, 0.9], // dropped on the floor of the pit
   ];
   for (const [phi, r, y, tilt, spin] of throws) {

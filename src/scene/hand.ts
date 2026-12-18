@@ -49,7 +49,7 @@ function card(px: number): { c: HTMLCanvasElement; g: CanvasRenderingContext2D }
 }
 
 /** Dark skin, lit along its upper-left edges by the lamps and the fire. */
-function ink(g: CanvasRenderingContext2D, path: Path2D, x0: number, y0: number, x1: number, y1: number): void {
+export function ink(g: CanvasRenderingContext2D, path: Path2D, x0: number, y0: number, x1: number, y1: number): void {
   const fill = g.createLinearGradient(x0, y1, x1, y0);
   fill.addColorStop(0, '#3b2517'); fill.addColorStop(0.5, '#25170e'); fill.addColorStop(1, '#130b06');
   g.fillStyle = fill; g.fill(path);

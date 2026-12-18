@@ -3,8 +3,8 @@ import { rng } from './textures';
 
 /**
  * What moves in the night outside: clouds drifting across the Milky Way and lit
- * by the moon; the moon itself at tonight's real phase, crossing the window as
- * the night goes on; now and then a shooting star; once in a while an owl.
+ * by the moon; the moon itself, in a new phase and a new place each time you sit
+ * at the window; now and then a shooting star; once in a while an owl.
  * All of it is drawn live, so it never loops like a video would.
  */
 
@@ -218,6 +218,8 @@ export interface SkyLife {
   /** The last thing the window show put on, for tests. */
   readonly lastEvent: SkyEvent | null;
   readonly moon: { lit: number; waxing: boolean; bearing: number; height: number };
+  /** How many times the moon has been given a new phase and place (once per visit to the window). */
+  readonly moonRolls: number;
   readonly stars: number;
   readonly owls: number;
   tick(camera: THREE.Camera, dt: number, atWindow: boolean): void;
@@ -327,6 +329,13 @@ export function buildSkyLife(out: THREE.Vector3, quality: 'hi' | 'lo', now = () 
 
   const camPos = new THREE.Vector3(), tmp = new THREE.Vector3(), a2 = new THREE.Vector3(), b2 = new THREE.Vector3();
   let moonInfo = { lit: 0, waxing: true, bearing: 0, height: 0 };
+  // Tonight's real phase and the clock's place to begin with; each visit to the window rolls new ones.
+  let moonDay = moonAge(now()), moonSpot = moonPlace(now()), moonRolls = 0;
+  const rollMoon = () => {
+    moonDay = 2.5 + r() * (SYNODIC_DAYS - 5);
+    moonSpot = { bearing: (r() - 0.5) * 0.56, height: 0.26 + r() * 0.2 };
+    moonRolls++;
+  };
 
   const launchStar = (k = 0, hold = false, delay = 0, radiant?: { bearing: number; height: number }) => {
     const slot = streaks.find((s) => !s.shot) ?? streaks[0];
@@ -386,6 +395,7 @@ export function buildSkyLife(out: THREE.Vector3, quality: 'hi' | 'lo', now = () 
     planeNow: (k) => launchPlane(k),
     showerNow: () => launchShower(),
     get moon() { return moonInfo; },
+    get moonRolls() { return moonRolls; },
     get stars() { return stars; },
     get owls() { return owls; },
     get crows() { return crows; },
@@ -393,9 +403,10 @@ export function buildSkyLife(out: THREE.Vector3, quality: 'hi' | 'lo', now = () 
     get lastEvent() { return lastEvent; },
     tick(camera, dt, atWindow) {
       camera.getWorldPosition(camPos);
-      const date = now();
-      // The moon: placed by the clock, lit by tonight's phase.
-      const lit = moonLit(date), waxing = moonWaxing(date), place = moonPlace(date);
+      // The moon: a new phase and a new place in the sky each time you sit at the window
+      // (never so thin it vanishes), so no two visits look alike.
+      if (atWindow && !wasAtWindow) rollMoon();
+      const lit = (1 - Math.cos((2 * Math.PI * moonDay) / SYNODIC_DAYS)) / 2, waxing = moonDay < SYNODIC_DAYS / 2, place = moonSpot;
       moonInfo = { lit, waxing, ...place };
       const md = dirOf(place.bearing, place.height, tmp);
       moon.position.copy(camPos).addScaledVector(md, 38);
