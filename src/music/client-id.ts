@@ -8,4 +8,4 @@
  *
  * A build can also set VITE_SPOTIFY_CLIENT_ID; that wins over this default.
  */
-export const ROOM_CLIENT_ID = '';
+export const ROOM_CLIENT_ID = '76ade207f1cd4d6ba390f9371143304e';
