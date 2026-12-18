@@ -210,7 +210,7 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   // still be in the air) whose middle, on screen, is not hidden behind anything else.
   const t2 = await page.evaluate((tossed) => window.pit.pillows.meshes.map((_, i) => ({ i, ...window.pit.pillowOnScreen(i) }))
     .find((p) => p.i !== tossed && window.pit.pillows.pose(p.i).still && p.x > 200 && p.x < 1080 && p.y > 150 && p.y < 650
-      && window.pit.pickAt(p.x, p.y)?.pillow === p.i), target.i);
+      && window.pit.pickAt(p.x, p.y)?.pillow === p.i && document.elementFromPoint(p.x, p.y)?.tagName === 'CANVAS'), target.i);
   const before3 = await poses();
   await page.mouse.move(t2.x, t2.y); await page.mouse.down(); await page.mouse.move(t2.x + 90, t2.y - 60, { steps: 5 });
   await page.waitForTimeout(3500);
@@ -301,7 +301,7 @@ await run('desktop', 'http://127.0.0.1:4173/?tapes=./fixtures/&q=lo', { width: 1
   check('tapping the humidor opens its lid', await page.evaluate(() => window.pit.smoking.humidor.open), box);
   await page.waitForTimeout(1500);
   const cig = await tapAt(() => window.pit.smokingOnScreen('cigar', 2));
-  const inLeft = await page.evaluate(() => ({ held: !!window.pit.cigarHand.held, at: window.pit.cigarOnScreen(), slot: window.pit.smoking.humidor.slots[2] === null, button: !document.getElementById('cigar-down').hidden }));
+  const inLeft = await page.evaluate(() => ({ held: !!window.pit.cigarHand.held, at: window.pit.cigarOnScreen(), slot: window.pit.smoking.humidor.slots.filter((x) => x === null).length === 1, button: !document.getElementById('cigar-down').hidden }));
   check('tapping a cigar puts it in your left hand', inLeft.held && inLeft.slot && inLeft.at.x < 640 && inLeft.at.y > 400 && inLeft.button, { cig, inLeft });
   await tapAt(() => window.pit.smokingOnScreen('cutter'));
   check('the cutter takes the cap off', await page.evaluate(() => window.pit.cigarHand.held?.burn.cut === true && !window.pit.cigarHand.held.burn.lit), await page.evaluate(() => document.getElementById('hint').textContent));
