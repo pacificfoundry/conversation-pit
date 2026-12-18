@@ -95,17 +95,18 @@ export function hifiFurniture(scene: THREE.Scene): void {
 /** Stone fireplace on the right wall with a live fire and a sunburst mirror. */
 export function fireplace(scene: THREE.Scene): Fire {
   const g = new THREE.Group(); g.position.set(7.68, 0, 0.6); g.rotation.y = -Math.PI / 2; scene.add(g);
-  // Ledgestone laid in long horizontal courses, as on Wright's hearths.
-  // The chimney breast is built round the firebox opening (1.2 x 0.8 m), its stone
-  // courses running on unbroken from piece to piece.
+  // Slump block, the soft-faced adobe-coloured block of Palm Springs houses, laid in
+  // running bond. The chimney breast is built round the firebox opening (1.2 x 0.8 m),
+  // its courses running on unbroken from piece to piece.
   const stonePiece = (x0: number, x1: number, y0: number, y1: number) => {
     const w = x1 - x0, h = y1 - y0;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.6), surface('ledgestone', w, h, { offset: [(x0 + 1.3) / 1.2, y0 / 1.2] }));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.6), surface('slumpblock', w, h, { offset: [(x0 + 1.3) / 1.248, y0 / 1.248] }));
     m.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); g.add(m);
   };
   stonePiece(-1.3, -0.6, 0, 3.2); stonePiece(0.6, 1.3, 0, 3.2); stonePiece(-0.6, 0.6, 1.1, 3.2); stonePiece(-0.6, 0.6, 0, 0.3);
-  const hearth = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.3, 0.6), surface('ledgestone', 3.0, 0.3)); hearth.position.set(0, 0.15, 0.55); g.add(hearth);
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(3.06, 0.05, 0.66), surface('ledgestone', 3.06, 0.66, { roughness: 0.7 })); slab.position.set(0, 0.325, 0.55); g.add(slab);
+  const hearth = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.3, 0.6), surface('slumpblock', 3.0, 0.3, { offset: [-0.2 / 1.248, 0] })); hearth.position.set(0, 0.15, 0.55); g.add(hearth);
+  // A honed slate cap on the hearth, dark against the block.
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(3.06, 0.05, 0.66), std({ color: 0x2b2825, roughness: 0.42, metalness: 0 })); slab.position.set(0, 0.325, 0.55); g.add(slab);
   // The firebox: sooty brick-dark inside, open to the room.
   const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 0.5), std({ color: 0x1a120d, roughness: 0.95, side: THREE.BackSide }));
   box.position.set(0, 0.7, 0.06); g.add(box);

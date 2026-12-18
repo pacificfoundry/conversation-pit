@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { woodBox, woodMat } from './woods';
-import { canvasTexture, rng, shagPile } from './textures';
-import { currentQuality, shagTextures, SHAG_SPAN } from './materials';
+import { canvasTexture, rng } from './textures';
+import { currentQuality } from './materials';
 import { pillowGeometry, wearPillow } from './upholstery';
 import type { Spot } from './bar';
 import { standAshtray, type Ashtray } from './cigar';
+import { buildBearRug } from './bearrug';
 
 /**
  * A seat by the fire: a deep, button-tufted cognac leather lounge chair on a
- * walnut plinth, its ottoman, a sheepskin on the floor and a small walnut side
+ * walnut plinth, its ottoman, a polar bear rug before the hearth and a small walnut side
  * table for a drink, all turned to the hearth.
  */
 
@@ -59,19 +60,6 @@ function leather(color: number, physical: boolean): THREE.MeshStandardMaterial {
   grain.repeat.set(4, 4);
   const o = { color, roughness: 0.46, metalness: 0, bumpMap: grain, bumpScale: 1.2, vertexColors: true };
   return physical ? new THREE.MeshPhysicalMaterial({ ...o, clearcoat: 0.35, clearcoatRoughness: 0.5, sheen: 0.2, sheenColor: new THREE.Color(0xffd9b0) }) : new THREE.MeshStandardMaterial(o);
-}
-
-/** A sheepskin's outline: an oval with the four leg lobes and a ragged edge. */
-function peltShape(): THREE.Shape {
-  const r = rng(31), s = new THREE.Shape(), N = 96;
-  for (let i = 0; i <= N; i++) {
-    const a = (i / N) * Math.PI * 2;
-    const legs = 0.18 * Math.max(0, Math.cos(2 * a)) ** 6;
-    const rad = 1 + legs + (r() - 0.5) * 0.06;
-    const x = Math.cos(a) * 0.62 * rad, y = Math.sin(a) * 0.42 * rad;
-    if (i) s.lineTo(x, y); else s.moveTo(x, y);
-  }
-  return s;
 }
 
 export function buildFireside(scene: THREE.Scene): Fireside {
@@ -151,19 +139,9 @@ export function buildFireside(scene: THREE.Scene): Fireside {
   const standAt = world(-TABLE_SIDE * 0.66, 0, 0.42), seatAt = world(0, 0, 0.05);
   const ashtray = standAshtray(group, standAt.x, standAt.z, Math.atan2(seatAt.x - standAt.x, seatAt.z - standAt.z));
 
-  // A sheepskin on the floor between the chair and the hearth.
-  const shag = shagTextures('rug');
-  const fleece = shag ? {
-    color: canvasTexture(256, 256, (g, w, h) => {
-      const r = rng(9); g.fillStyle = '#e9dfca'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 2500; i++) { const v = 200 + Math.floor(r() * 50); g.fillStyle = `rgba(${v},${v - 8},${v - 24},.5)`; g.fillRect(r() * w, r() * h, 2, 2); }
-    }),
-    height: shag.height.clone(),
-  } : null;
-  const pelt = shagPile(new THREE.ShapeGeometry(peltShape(), 24), fleece, 1 / SHAG_SPAN, Math.max(6, Math.round(q.pileLayers * 0.8)), 0.06, q.physical, 0xe9dfca);
-  pelt.rotation.x = -Math.PI / 2; pelt.rotation.z = 0.5;
-  const pw = world(0.2, 0, 1.35); pelt.position.set(pw.x, 0.012, pw.z);
-  group.add(pelt);
+  // A polar bear rug before the hearth, square to it, its head greeting the room.
+  // It lies on the shag, so it sits at the height of the carpet pile.
+  buildBearRug(group, new THREE.Vector3(5.62, 0.075, 0.55), Math.PI / 2);
 
   const spots: Spot[] = [
     { pos: world(tableAt.x + TABLE_SIDE * 0.05, 0.535, tableAt.z + 0.07), drink: null, label: 'the side table' },

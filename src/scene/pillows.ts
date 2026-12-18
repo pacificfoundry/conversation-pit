@@ -33,12 +33,16 @@ function wornCorduroy(color: number, w: number, h: number): THREE.Material[] {
 
 export function buildPillows(scene: THREE.Scene, gap: number): Pillows {
   const physics = new PitPhysics(gap);
-  const backColors = [PALETTE.rust, PALETTE.mustard, PALETTE.avocado, PALETTE.rust, PALETTE.cream, PALETTE.mustard];
-  const throwColors = [PALETTE.cream, PALETTE.avocado, PALETTE.mustard, PALETTE.rust, PALETTE.cream, PALETTE.mustard];
+  // A calmer rhythm than a rainbow: the backs in two warm tones with cream between,
+  // and only a few throws, so the eye rests (ma, the Japanese idea of empty space).
+  const backColors = [PALETTE.rust, PALETTE.cream, PALETTE.mustard, PALETTE.cream];
+  const throwColors = [PALETTE.avocado, PALETTE.cream, PALETTE.rust];
   const baseBack = pillowGeometry(...BACK_CUSHION), baseThrow = pillowGeometry(...THROW_PILLOW);
   const meshes: THREE.Mesh[] = [];
-  let nBack = 0, nThrow = 0;
+  let nBack = 0, nThrow = 0, seen = 0;
   for (const { kind, spec } of pillowLayout(gap)) {
+    // Every third throw pillow only.
+    if (kind !== 'back' && seen++ % 3 !== 0) continue;
     const [w, h, d] = spec.size;
     const color = kind === 'back' ? backColors[nBack++ % backColors.length] : throwColors[nThrow++ % throwColors.length];
     const i = physics.add(spec);

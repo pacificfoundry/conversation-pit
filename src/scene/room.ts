@@ -15,6 +15,7 @@ import { buildFireside, FIRESIDE_VIEW, type Fireside } from './fireside';
 import { contactShadows } from './contact';
 import { buildCabinet, type Cabinet } from './cabinet';
 import { tableAshtray } from './cigar';
+import { buildEntry } from './entry';
 import type { RestPlace, SmokeAct } from './smoking';
 
 /**
@@ -221,6 +222,7 @@ export function buildRoom(opts: { pileLayers: number; reduced?: boolean; lavaCol
     const base = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, 0.03), trim); base.position.set(x, 0.06, z); base.rotation.y = ry; scene.add(base);
   }
   const door = woodBox('teak', 1.0, 2.1, 0.05, 0xd06030); door.position.set(0, 1.05, 5.97); scene.add(door);
+  buildEntry(scene);
 
   // Art glass windows either side of the fireplace: leaded colour round the edge,
   // clear glass in the middle, set in a deep reveal, with the night beyond.
@@ -376,7 +378,7 @@ export const STATIONS: Record<StationName, Station> = {
   tv: { pos: V3(-3.35, 1.12, 0), look: V3(-5.4, 0.92, 0), pad: V3(-3.45, 0.092, 0.0), label: 'TV', hint: 'A 1950s set. Tap the screen or the dial to change channel; the cream knob turns it on and off.' },
   wall: { pos: V3(0, 1.9, -3.45), look: V3(0, 1.75, -6), pad: V3(0, 0.092, -3.55), label: 'Records', hint: 'Tap a record to pull it off the wall.', phoneDrop: 0.25 },
   turntable: { pos: V3(0.92, 1.3, -4.88), look: V3(0.92, 0.66, -5.68), pad: V3(0.92, 0.005, -4.78), label: 'Turntable', hint: 'Drag the needle onto a track, then press Start.', phoneDrop: 0.42 },
-  fire: { pos: V3(5.45, 0.98, 0.6), look: V3(7.5, 0.68, 0.6), pad: V3(5.45, 0.005, 0.6), label: 'Fireplace', hint: 'By the fire. Drag to look around.' },
+  fire: { pos: V3(5.45, 0.98, 0.6), look: V3(7.5, 0.68, 0.6), pad: V3(5.45, 0.15, 0.6), label: 'Fireplace', hint: 'By the fire. Drag to look around.' },
   fireside: { pos: FIRESIDE_VIEW.pos, look: FIRESIDE_VIEW.look, pad: FIRESIDE_VIEW.pad, label: 'Fireside', hint: 'In the leather chair by the fire, feet up. Your side table is at your right hand.', fov: 66, seated: true },
   window: { pos: V3(6.6, 1.25, -1.85), look: V3(8.6, 1.98, -1.85), pad: V3(6.6, 0.005, -1.85), label: 'Window', hint: 'The night sky over the hills. Sit a while: shooting stars, crows, an owl, the odd plane. (Milky Way photo: ESO/S. Brunier, CC BY 4.0)' },
   lava: { pos: V3(3.02, 0.86, -2.58), look: V3(3.55, 0.8, -3.1), pad: V3(2.95, 0.092, -2.5), label: 'Lava lamp', hint: 'The lava lamp, up close. The wax rises as the bulb warms it. Tap the lamp to change its colours.' },

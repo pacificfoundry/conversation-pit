@@ -366,6 +366,56 @@ def ledgestone(size=2048, span_mm=1200, seed=60):
     save('ledgestone_rgh', np.clip(rough, 0, 1), size, 75)
 
 
+def slumpblock(size=2048, span_mm=1248, seed=90):
+    """Slump block, as on Palm Springs houses of the 1960s: long low adobe-coloured
+    concrete blocks (406 x 92 mm faces), pulled from the mould soft so their faces
+    bulge and sag, laid in running bond with deep raked joints. Three blocks wide
+    and twelve courses high per tile, so it tiles both ways."""
+    H = W = size
+    px = span_mm / size
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:H, 0:W].astype(F32)
+    y_mm, x_mm = y * px, x * px
+    cw, ch, joint = 416.0, 104.0, 11.0
+    row = np.floor(y_mm / ch).astype(np.int64)
+    xo = (x_mm + (row % 2) * cw / 2) % span_mm
+    col = np.floor(xo / cw).astype(np.int64)
+    sid = row * 10 + col
+    u = xo - col * cw            # 0..cw across the block
+    v = y_mm - row * ch          # 0..ch down the course (top at 0)
+    # The block face, inside its joints. The edges wander: soft concrete slumped.
+    wob = spectral(H, W, 2.0, seed=seed + 1, lo=6, hi=45)
+    sag = 2.6 * spectral(H, W, 2.0, ax=1.0, ay=6.0, seed=seed + 2, lo=3, hi=30)
+    dl, dr = u - joint / 2, cw - joint / 2 - u
+    dt = v - joint / 2 + 1.5 * wob
+    db = ch - joint / 2 - v - 4.0 - sag + 2.0 * wob   # the bottom edge bellies out and down
+    dx = np.minimum(dl, dr) + 1.5 * wob
+    edge = np.minimum(dx, np.minimum(dt, db))
+    face = smoothstep(0.0, 1.2, edge)
+    # A pillowed face: rounded over 10-25 mm at the edges, fuller low down where it slumped.
+    round_mm = 10 + 12 * hash01(sid, seed + 3)
+    pillow = np.sqrt(np.clip(edge / round_mm, 0, 1))
+    belly = 1 + 0.5 * smoothstep(0.2, 0.9, v / ch)
+    lump = spectral(H, W, 2.0, seed=seed + 4, lo=15, hi=200)
+    pit = spectral(H, W, 1.0, seed=seed + 5)
+    pits = smoothstep(1.6, 2.4, -pit)
+    hgt = face * (pillow * (10 * belly + 3 * lump) - 1.2 * pits) - 12 * (1 - face)
+
+    palette = np.array([srgb(c) for c in ('#c8a982', '#bf9e76', '#cfb38d', '#b8976f', '#c4a37a', '#d2b893')])
+    base = palette[(hash01(sid, seed + 6) * len(palette)).astype(np.int64)]
+    mott = spectral(H, W, 2.6, seed=seed + 7)
+    tone = 1 + 0.05 * mott + 0.04 * lump + 0.06 * (hash01(sid, seed + 8) - 0.5) - 0.18 * pits
+    c = base * tone[..., None]
+    # The lower lip catches less light and more dust.
+    c = c * (1 - 0.08 * smoothstep(0.75, 1.0, v / ch))[..., None]
+    mortar = np.array(srgb('#8f8272'), F32) * (1 + 0.06 * mott[..., None])
+    c = c * face[..., None] + mortar * (1 - face[..., None])
+    rough = 0.86 + 0.06 * lump + 0.06 * pits - 0.04 * face
+    save('slumpblock_col', c, size)
+    save('slumpblock_nrm', normal_map(hgt, px, 0.6), size, 85)
+    save('slumpblock_rgh', np.clip(rough, 0, 1), size, 75)
+
+
 def concrete(size=2048, span_mm=2440, seed=70):
     """Wright's Cherokee red floor: integrally coloured concrete, waxed and buffed,
     scored on a four-foot grid."""
@@ -400,6 +450,7 @@ if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     only = set(sys.argv[2:])
     jobs = {
+        'slumpblock': lambda: slumpblock(),
         'walnut': lambda: wood('walnut', boards=6, ring_mm=5.5, early='#7a5536', late='#3b2415', pores=1.0, streaks=0.8, seed=8),
         'teak': lambda: wood('teak', boards=5, ring_mm=4.5, early='#a5733f', late='#6b4220', pores=0.8, streaks=0.4, seed=12, gloss=0.38),
         'mahogany': lambda: wood('mahogany', boards=5, ring_mm=2.6, early='#7a3a20', late='#4a1d0c', pores=0.9, seed=17, gloss=0.3),
